@@ -1,0 +1,85 @@
+{
+  "platforms": "linux/amd64",
+  "components": [
+    {
+      "name": "tmp-qubership-core-control-plane",
+      "context": "control-plane",
+      "file": "control-plane/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-cp-test-service",
+      "context": "control-plane",
+      "file": "control-plane/control-plane-test-service/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-core-bootstrap",
+      "context": "core-bootstrap-image/core-bootstrap",
+      "file": "core-bootstrap-image/core-bootstrap/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-cr-synchronizer",
+      "context": "core-bootstrap-image/cr-synchronizer",
+      "file": "core-bootstrap-image/cr-synchronizer/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-qubership-core-dbaas-agent",
+      "context": "dbaas-agent",
+      "file": "dbaas-agent/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-qubership-core-facade-operator",
+      "context": "facade-operator",
+      "file": "facade-operator/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-qubership-core-maas-agent",
+      "context": "maas-agent",
+      "file": "maas-agent/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-qubership-core-paas-mediation",
+      "context": "paas-mediation",
+      "file": "paas-mediation/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-qubership-core-site-management",
+      "context": "site-management",
+      "file": "site-management/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    },
+    {
+      "name": "tmp-qubership-core-ingress-gateway",
+      "context": "ingress-gateway",
+      "file": "ingress-gateway/Dockerfile",
+      "changeset": [
+        ""
+      ]
+    }
+  ]
+}
