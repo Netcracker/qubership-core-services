@@ -1,0 +1,26 @@
+name: Docker images
+
+# Every run builds all images from one commit, so the installer always finds a full set under one tag.
+# A push to a tmp-lts/** branch builds nothing: run this workflow manually on the branch before an LTS test.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, 'tmp-lts/**']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  docker:
+    # Renovate pull requests need no images yet.
+    if: ${{ !startsWith(github.head_ref, 'renovate/') }}
+    # platform-ci-toolkit has no release with docker-buildx.yml yet, so the call is pinned to a main commit.
+    uses: Netcracker/platform-ci-toolkit/.github/workflows/docker-buildx.yml@d80cffd7bf8615d2b918e86a3788ea2effb4cebf
+    permissions:
+      contents: read
+      packages: write
+    with:
+      config-path: .github/docker-build-config.json
+      publish_docker: true
+      publish-pull-request: true

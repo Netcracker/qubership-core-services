@@ -1,0 +1,26 @@
+name: Docker images cleanup
+
+# Deletes image versions older than 14 days, such as the images of merged pull requests.
+# The images of main, the LTS branches, and release tags are kept.
+on:
+  schedule:
+    - cron: "0 0 * * 0"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Print the versions that would be deleted without deleting them"
+        type: boolean
+        default: true
+
+permissions: {}
+
+jobs:
+  cleanup:
+    permissions: {}
+    uses: Netcracker/qubership-core-infra/.github/workflows/docker-cleanup.yaml@53f308eec01d98ba6b3458e03678315fe12cfd3b # v2.8.0
+    with:
+      dry-run: ${{ inputs.dry-run == true }}
+      threshold-days: 14
+      excluded-tags: "main,tmp-lts_*,v*"
+    secrets:
+      GH_RWD_PACKAGE_TOKEN: ${{ secrets.GH_RWD_PACKAGE_TOKEN }}
