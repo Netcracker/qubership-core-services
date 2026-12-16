@@ -1,35 +1,30 @@
 name: '[Release] Cut LTS branch'
 
-run-name: 'Cut tmp-lts/${{ inputs.version }}.x'
+run-name: 'Cut the LTS branch of ${{ inputs.tag }}'
 
-# Cuts the support branch of a release line, tmp-lts/<version>.x, from the default branch, and sets
-# the baseline of the Cloud Core installer on it.
+# Cuts the support branch of a release line, tmp-lts/<X.Y>.x, at a release tag vX.Y.Z of the
+# monorepo. The branch points at the tagged commit; nothing is committed to it.
 #
-# The version is a release line written as X.Y, for example 26.3. The new branch gets one commit
-# that sets BASELINE_BRANCH in core-bootstrap-image/cloud-core-local-dev/local.mk to the branch
-# itself, so that a branch cut from the line, and a pull request into it, takes the images the
-# branch does not build from the line's full set instead of from main.
-#
-# No tag is created. A push made with the token of a workflow starts no other workflow, so
-# docker-images-lts.yml does not run for the new branch; this workflow starts docker-images.yml on
-# it instead, which builds the full image set under the tag tmp-lts_<version>.x.
+# A push made with the token of a workflow starts no other workflow, so docker-images-lts.yml does
+# not run for the new branch. This workflow starts docker-images.yml on it instead, which builds the
+# full image set under the tag tmp-lts_<X.Y>.x, the baseline of the line.
 #
 # The tmp-lts/ prefix is temporary: the old repositories still own the lts/* names.
 
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release line as X.Y, for example 26.3. The branch is tmp-lts/<version>.x.'
+      tag:
+        description: 'Release tag vX.Y.Z to cut the line from, for example v26.3.0. The branch is tmp-lts/<X.Y>.x.'
         required: true
         type: string
 
 permissions:
-  contents: write # creates the branch and pushes the commit
+  contents: write # creates the branch
   actions: write # starts the image build on the new branch
 
 concurrency:
-  group: release-cut-lts-${{ inputs.version }}
+  group: release-cut-lts-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -37,55 +32,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      VERSION: ${{ inputs.version }}
-      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Validate the input
         run: |
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::'$VERSION' is not a release line. Write it as X.Y, for example 26.3."
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag. Write it as vX.Y.Z, for example v26.3.0."
             exit 1
           fi
-          if [ "$GITHUB_REF" != "refs/heads/$DEFAULT_BRANCH" ]; then
-            echo "::error::A release line is cut from $DEFAULT_BRANCH, but this run is on $GITHUB_REF."
-            exit 1
-          fi
-          echo "BRANCH=tmp-lts/$VERSION.x" >> "$GITHUB_ENV"
+          echo "BRANCH=tmp-lts/${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.x" >> "$GITHUB_ENV"
 
-      - name: Check out the default branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Check that the branch does not exist
+      - name: Create the branch at the tag
         run: |
-          if git ls-remote --exit-code --heads origin "refs/heads/$BRANCH" > /dev/null; then
+          if ! sha="$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null)"; then
+            echo "::error::The tag $TAG does not exist."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" > /dev/null 2>&1; then
             echo "::error::The branch $BRANCH already exists."
             exit 1
           fi
-
-      - name: Create the branch and set the baseline
-        run: |
-          git checkout -b "$BRANCH"
-
-          file=core-bootstrap-image/cloud-core-local-dev/local.mk
-          if [ "$(grep -c '^BASELINE_BRANCH ?= main$' "$file")" != "1" ]; then
-            echo "::error::$file has no single line 'BASELINE_BRANCH ?= main' to change."
-            exit 1
-          fi
-          sed -i "s|^BASELINE_BRANCH ?= main\$|BASELINE_BRANCH ?= $BRANCH|" "$file"
-          if ! grep -qx "BASELINE_BRANCH ?= $BRANCH" "$file"; then
-            echo "::error::$file does not have BASELINE_BRANCH ?= $BRANCH after the change."
-            exit 1
-          fi
-
-          git config user.name "GitHub Actions [Bot]"
-          git config user.email "github-actions[bot]@qubership.com"
-          git add "$file"
-          git commit -m "chore(release): set the installer baseline of $BRANCH to $BRANCH" \
-            -m "Cut from $DEFAULT_BRANCH at $GITHUB_SHA. BASELINE_BRANCH now names this branch, so a branch cut from this line takes the images it does not build from the line's full set."
-          git push origin "HEAD:refs/heads/$BRANCH"
-          echo "COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          gh api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$sha" > /dev/null
+          echo "SHA=$sha" >> "$GITHUB_ENV"
 
       - name: Start the image build on the new branch
         run: gh workflow run docker-images.yml --ref "$BRANCH"
@@ -95,8 +65,7 @@ jobs:
           {
             echo "## Cut \`$BRANCH\`"
             echo ""
-            echo "- Branch: \`$BRANCH\`, cut from \`$DEFAULT_BRANCH\` at \`$GITHUB_SHA\`"
-            echo "- Commit: \`$COMMIT\`, which sets \`BASELINE_BRANCH ?= $BRANCH\` in \`core-bootstrap-image/cloud-core-local-dev/local.mk\`"
+            echo "- Branch: \`$BRANCH\` at \`$TAG\` (\`$SHA\`)"
             echo "- The image build of the branch has been started: the full set is published as \`$(echo "$BRANCH" | tr '/' '_')\`"
             echo ""
             echo "Still to do:"
