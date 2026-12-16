@@ -71,5 +71,5 @@ jobs:
             echo "Still to do:"
             echo ""
             echo "1. Wait for docker-images.yml on \`$BRANCH\` to finish."
-            echo "2. Run \`make resolved-refs MONOREPO_BRANCH=$BRANCH\`: every image has to be \`found\`."
+            echo "2. In a checkout of \`$BRANCH\`, run \`make resolved-refs TEST_BRANCH=$BRANCH BASELINE_BRANCH=$BRANCH\` in \`core-bootstrap-image/cloud-core-local-dev\`: every image has to be \`found\`."
           } >> "$GITHUB_STEP_SUMMARY"
