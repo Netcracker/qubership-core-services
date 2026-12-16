@@ -101,21 +101,29 @@ endif
 # BRANCH AND IMAGE TAG RESOLUTION
 # =============================================================================
 #
-# Each core service repository is cloned at, and its image tag follows, the first of:
-#   1. <SERVICE>_BRANCH, e.g. CONFIG_SERVER_BRANCH, when set from outside (make VAR=... or the
-#      environment). The branch must exist in that repository, or make stops with an error;
-#   2. TEST_BRANCH, if it is set and that repository has a branch of that name;
-#   3. BASELINE_BRANCH; for ingress-gateway always main, whatever BASELINE_BRANCH is, as its
-#      repository has no branch for each release line.
-# The image tag is latest for main, and <branch, / replaced by ->-snapshot for any other branch:
-# the rolling tag qubership-core-infra's shared docker-build.yaml publishes. An explicit
-# <SERVICE>_TAG (command line or environment) always wins over the tag derived here.
+# The core services live in the monorepo this installer is part of: their charts are taken from
+# its checkout, MONOREPO_ROOT, and their images are built by the monorepo's docker-images.yml under
+# a tag named after the branch, with / replaced by _ and in lower case. main and every tmp-lts/*
+# branch have the full set of images under their tag, the baseline. A pull request has only the
+# images of the services it changes, under the tag of its head branch.
+#
+# The image tag of each service built in the monorepo is the first of:
+#   1. <SERVICE>_TAG, when set from outside (make VAR=... or the environment);
+#   2. the tag of MONOREPO_BRANCH, when it is main or a tmp-lts/* branch, or when the service has
+#      an image under that tag in ghcr.io;
+#   3. the tag of BASELINE_BRANCH: main, or the tmp-lts/* branch the pull request targets.
+# A service counts as changed in the branch when it has an image under the branch tag. This rule
+# is temporary: it also takes an image left over from changes reverted since, or from an older pull
+# request of a branch with the same name.
 # <SERVICE> is FACADE_OPERATOR, INGRESS_GATEWAY, CONTROL_PLANE, PAAS_MEDIATION, DBAAS_AGENT,
-# MAAS_AGENT, CORE_OPERATOR, CONFIG_SERVER, CORE_LEGACY_API or SITE_MANAGEMENT. CORE_BOOTSTRAP and
-# CR_SYNCHRONIZER follow the same rule, for the images built from the repository of this
-# bootstrap; nothing is cloned for them. As a branch of that repository may have no image, the tag
-# is also looked up in ghcr.io, and a TEST_BRANCH without an image falls back to BASELINE_BRANCH,
-# per image.
+# MAAS_AGENT, SITE_MANAGEMENT, CORE_BOOTSTRAP or CR_SYNCHRONIZER.
+#
+# core-operator and core-legacy-api are not built in the monorepo yet. Their charts are taken from
+# the checkout as well, and their images are the latest tag of their former packages unless
+# CORE_OPERATOR_TAG or CORE_LEGACY_API_TAG is set. config-server still lives in its own repository,
+# which is cloned at CONFIG_SERVER_BRANCH when set, else at TEST_BRANCH when the repository has that
+# branch, else at main. Its image tag is latest for main and <branch, / replaced by ->-snapshot for
+# another branch, unless CONFIG_SERVER_TAG is set.
 #
 # ISTIO_REPO_BRANCH, CORE_MESH_CONFIG_REPO_BRANCH, DBAAS_REPO_BRANCH and MAAS_BRANCH are resolved in
 # this order:
@@ -188,56 +196,80 @@ endef
 define ghcr_tag_status
 $(if $(filter ghcr.io/%,$(1)),$(strip $(shell \
 	path="$(patsubst ghcr.io/%,%,$(1))"; \
-	token="$$(curl -fsS "https://ghcr.io/token?scope=repository:$$path:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"; \
-	curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $$token" \
+	token="$$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:$$path:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"; \
+	curl -s --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $$token" \
 		-H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
 		"https://ghcr.io/v2/$$path/manifests/$(2)" 2>/dev/null)))
 endef
 
-# A branch can exist in the repository without an image: the images are built for main, lts
-# branches, tags and pull requests that change them. For the image of $(1), e.g. CORE_BOOTSTRAP,
-# resolved from a branch and not from an explicit tag or image name, check that the tag exists in
-# ghcr.io. If it does not, a TEST_BRANCH falls back to BASELINE_BRANCH, and an explicit
-# <SERVICE>_BRANCH stops make with an error.
-define image_exists_or_baseline
-ifneq ($$(filter derived%,$$($(1)_TAG_SOURCE)),)
-ifneq ($$(filter-out BASELINE_BRANCH,$$($(1)_BRANCH_SOURCE)),)
-ifeq ($$(origin $(1)_IMAGE),file)
-ifeq ($$(call ghcr_tag_status,$$($(1)_IMAGE_REPOSITORY),$$($(1)_TAG)),404)
-ifeq ($$($(1)_BRANCH_SOURCE),explicit)
-$$(error $(1)_BRANCH '$$($(1)_BRANCH)': there is no image $$($(1)_IMAGE_REPOSITORY):$$($(1)_TAG))
+# Root of the monorepo checkout, and the branch it is on. A detached HEAD (a checkout by commit
+# sha, or the merge commit of a pull request) has no branch: MONOREPO_BRANCH must then be set.
+MONOREPO_ROOT ?= $(abspath $(CURDIR)/../..)
+MONOREPO_BRANCH ?= $(shell git -C '$(MONOREPO_ROOT)' rev-parse --abbrev-ref HEAD 2>/dev/null)
+MONOREPO_SHA := $(shell git -C '$(MONOREPO_ROOT)' rev-parse HEAD 2>/dev/null)
+
+# main and the tmp-lts/* branches build every image, so the whole set is taken from their tag
+MONOREPO_FULL_SET := $(filter main tmp-lts/%,$(MONOREPO_BRANCH))
+
+# Image tags as docker-buildx.yml writes them: a full build (push to main, or the workflow_dispatch
+# run of a tmp-lts/* branch) replaces / with _; a pull request also lower-cases the name.
+BASELINE_TAG := $(subst /,_,$(BASELINE_BRANCH))
+MONOREPO_TAG := $(if $(MONOREPO_FULL_SET),$(subst /,_,$(MONOREPO_BRANCH)),$(shell printf '%s' '$(MONOREPO_BRANCH)' | tr '/A-Z' '_a-z'))
+
+# The tags of a detached HEAD would all fall back to the baseline, so the targets that resolve
+# images stop instead. The default goal is resolved-refs.
+ifneq ($(filter-out help uninstall% clean%,$(or $(MAKECMDGOALS),resolved-refs)),)
+ifeq ($(filter-out HEAD,$(MONOREPO_BRANCH)),)
+$(error $(MONOREPO_ROOT) is not on a branch; set MONOREPO_BRANCH to the branch whose images to install)
 endif
-$(1)_CLONE_BRANCH := $$(BASELINE_BRANCH)
-$(1)_BRANCH_SOURCE := BASELINE_BRANCH (no image for TEST_BRANCH)
-$(1)_TAG := $$(call tag_for_branch,$$($(1)_CLONE_BRANCH))
 endif
-endif
+
+# Resolve the image tag of $(1), e.g. CONTROL_PLANE, a service built in the monorepo. Sets
+# <SERVICE>_TAG and <SERVICE>_TAG_SOURCE. Only a 404 from ghcr.io falls back to the baseline: any
+# other answer (no access, rate limit, no network) stops make, as the choice cannot be made. An
+# image set as a whole, such as CORE_BOOTSTRAP_IMAGE, needs no tag.
+define monorepo_image
+ifneq ($$(filter-out file undefined,$$(origin $(1)_IMAGE)),)
+$(1)_TAG_SOURCE := not used, $(1)_IMAGE is set
+else ifneq ($$(origin $(1)_TAG),undefined)
+$(1)_TAG_SOURCE := explicit
+else ifneq ($$(MONOREPO_FULL_SET),)
+$(1)_TAG := $$(MONOREPO_TAG)
+$(1)_TAG_SOURCE := MONOREPO_BRANCH
+else
+$(1)_LOOKUP := $$(call ghcr_tag_status,$$($(1)_IMAGE_REPOSITORY),$$(MONOREPO_TAG))
+ifeq ($$($(1)_LOOKUP),200)
+$(1)_TAG := $$(MONOREPO_TAG)
+$(1)_TAG_SOURCE := MONOREPO_BRANCH (image of the branch)
+else ifeq ($$($(1)_LOOKUP),404)
+$(1)_TAG := $$(BASELINE_TAG)
+$(1)_TAG_SOURCE := BASELINE_BRANCH (no image of the branch)
+else
+$$(error Cannot check $$($(1)_IMAGE_REPOSITORY):$$(MONOREPO_TAG) in ghcr.io (HTTP '$$($(1)_LOOKUP)'); set $(1)_TAG)
 endif
 endif
 endef
 
-CORE_SERVICES := FACADE_OPERATOR INGRESS_GATEWAY CONTROL_PLANE PAAS_MEDIATION DBAAS_AGENT \
-	MAAS_AGENT CORE_OPERATOR CONFIG_SERVER CORE_LEGACY_API SITE_MANAGEMENT CORE_BOOTSTRAP CR_SYNCHRONIZER
+# Resolve the image tag of $(1), e.g. CORE_OPERATOR, a service whose image still comes from its
+# former package
+define former_package_image
+ifeq ($$(origin $(1)_TAG),undefined)
+$(1)_TAG := latest
+$(1)_TAG_SOURCE := former package
+else
+$(1)_TAG_SOURCE := explicit
+endif
+endef
 
-$(eval $(call core_service,FACADE_OPERATOR,https://github.com/Netcracker/qubership-core-facade-operator.git))
-# ingress-gateway is the exception to BASELINE_BRANCH: its repository has no branch for a release
-# line (no lts/*), so main is its baseline whatever BASELINE_BRANCH is. TEST_BRANCH and an explicit
-# INGRESS_GATEWAY_BRANCH still apply.
-$(eval $(call core_service,INGRESS_GATEWAY,https://github.com/Netcracker/qubership-core-ingress-gateway.git,main))
-$(eval $(call core_service,CONTROL_PLANE,https://github.com/Netcracker/qubership-core-control-plane.git))
-$(eval $(call core_service,PAAS_MEDIATION,https://github.com/Netcracker/qubership-core-paas-mediation.git))
-$(eval $(call core_service,DBAAS_AGENT,https://github.com/Netcracker/qubership-core-dbaas-agent.git))
-$(eval $(call core_service,MAAS_AGENT,https://github.com/Netcracker/qubership-core-maas-agent.git))
-$(eval $(call core_service,CORE_OPERATOR,https://github.com/Netcracker/qubership-core-core-operator.git))
-$(eval $(call core_service,CONFIG_SERVER,https://github.com/Netcracker/qubership-core-config-server.git))
-$(eval $(call core_service,CORE_LEGACY_API,https://github.com/Netcracker/qubership-mini-core.git))
-$(eval $(call core_service,SITE_MANAGEMENT,https://github.com/Netcracker/qubership-core-site-management.git))
-# core-bootstrap and cr-synchronizer are images built from the repository this makefile lives in.
-# Their repository is not cloned: only the image tag is resolved, from the branch of that repository.
-$(eval $(call core_service,CORE_BOOTSTRAP,https://github.com/Netcracker/qubership-core-bootstrap.git))
-$(eval $(call core_service,CR_SYNCHRONIZER,https://github.com/Netcracker/qubership-core-bootstrap.git))
-$(eval $(call image_exists_or_baseline,CORE_BOOTSTRAP))
-$(eval $(call image_exists_or_baseline,CR_SYNCHRONIZER))
+MONOREPO_SERVICES := FACADE_OPERATOR INGRESS_GATEWAY CONTROL_PLANE PAAS_MEDIATION DBAAS_AGENT \
+	MAAS_AGENT SITE_MANAGEMENT CORE_BOOTSTRAP CR_SYNCHRONIZER
+CORE_SERVICES := $(MONOREPO_SERVICES) CORE_OPERATOR CORE_LEGACY_API CONFIG_SERVER
+
+$(foreach s,$(MONOREPO_SERVICES),$(eval $(call monorepo_image,$(s))))
+$(eval $(call former_package_image,CORE_OPERATOR))
+$(eval $(call former_package_image,CORE_LEGACY_API))
+# config-server has no tmp-lts/* branches, so main is its baseline whatever BASELINE_BRANCH is
+$(eval $(call core_service,CONFIG_SERVER,https://github.com/Netcracker/qubership-core-config-server.git,main))
 
 $(eval $(call dependency_ref,DBAAS_REPO_BRANCH,https://github.com/Netcracker/qubership-dbaas.git))
 $(eval $(call dependency_ref,MAAS_BRANCH,https://github.com/Netcracker/qubership-maas.git))
@@ -267,8 +299,8 @@ endif
 # =============================================================================
 #
 # resolved-refs prints every resolved branch and image tag as a Markdown table, with where the
-# value came from: set from outside (explicit), TEST_BRANCH, BASELINE_BRANCH, a pin in
-# dependencies.mk, or derived from a branch. Then it looks every image up in ghcr.io and prints a
+# value came from: set from outside (explicit), the checkout, MONOREPO_BRANCH, BASELINE_BRANCH,
+# TEST_BRANCH, a former package, a pin in dependencies.mk, or derived from a branch. Then it looks every image up in ghcr.io and prints a
 # second table with the status of each: found, NOT FOUND, or not checked. install runs it first, so
 # the report is at the top of the log, and it is printed in full before the install stops for an
 # image that does not exist: there is no point in waiting for the cluster to fail pulling it.
@@ -295,7 +327,10 @@ define resolved_refs_report
 	$(call ref_row,MAAS_M2M_AUTH_MODE,$(MAAS_M2M_AUTH_MODE),$(if $(filter file default,$(origin MAAS_M2M_AUTH_MODE)),follows M2M_AUTH_MODE,explicit)); \
 	$(call ref_row,INSTALL_DBAAS_AGENT,$(INSTALL_DBAAS_AGENT),$(if $(filter file default,$(origin INSTALL_DBAAS_AGENT)),default (off in the k8s mode),explicit)); \
 	$(call ref_row,INSTALL_MAAS_AGENT,$(INSTALL_MAAS_AGENT),$(if $(filter file default,$(origin INSTALL_MAAS_AGENT)),default (off in the k8s mode),explicit)); \
-	$(foreach s,$(CORE_SERVICES),$(call ref_row,$(s)_BRANCH,$($(s)_CLONE_BRANCH),$($(s)_BRANCH_SOURCE)); $(call ref_row,$(s)_TAG,$($(s)_TAG),$($(s)_TAG_SOURCE)); ) \
+	$(call ref_row,MONOREPO_BRANCH,$(MONOREPO_BRANCH),$(if $(filter file,$(origin MONOREPO_BRANCH)),checkout of $(MONOREPO_ROOT),explicit)); \
+	$(call ref_row,MONOREPO_SHA,$(MONOREPO_SHA),checkout of $(MONOREPO_ROOT)); \
+	$(foreach s,$(CORE_SERVICES),$(call ref_row,$(s)_TAG,$($(s)_TAG),$($(s)_TAG_SOURCE)); ) \
+	$(call ref_row,CONFIG_SERVER_BRANCH,$(CONFIG_SERVER_CLONE_BRANCH),$(CONFIG_SERVER_BRANCH_SOURCE)); \
 	$(call ref_row,DBAAS_REPO_BRANCH,$(DBAAS_REPO_BRANCH),$(DBAAS_REPO_BRANCH_SOURCE)); \
 	$(call ref_row,DBAAS_TAG,$(DBAAS_TAG),$(DBAAS_TAG_SOURCE)); \
 	$(call ref_row,MAAS_BRANCH,$(MAAS_BRANCH),$(MAAS_BRANCH_SOURCE)); \
@@ -360,7 +395,7 @@ define image_check_report
 			*) echo "| \`$$ref\` | not checked, not in ghcr.io |"; continue ;; \
 		esac; \
 		path="$${repo#ghcr.io/}"; \
-		token="$$(curl -fsS "https://ghcr.io/token?scope=repository:$$path:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"; \
+		token="$$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:$$path:pull" 2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"; \
 		code="$$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $$token" \
 			-H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
 			"https://ghcr.io/v2/$$path/manifests/$$tag" 2>/dev/null)"; \
@@ -388,7 +423,7 @@ resolved-refs:
 	if grep -q 'NOT FOUND' "$$report"; then \
 		echo "$(RED)Error: these images do not exist in ghcr.io:$(NC)"; \
 		grep 'NOT FOUND' "$$report" | cut -d'|' -f2; \
-		echo "$(CYAN)Set the tag of the service, or TEST_BRANCH, BASELINE_BRANCH or the service's branch, to ones that have an image; CHECK_IMAGES=false skips this check.$(NC)"; \
+		echo "$(CYAN)Set the tag of the service, or BASELINE_BRANCH, to one that has an image; CHECK_IMAGES=false skips this check.$(NC)"; \
 		rm -f "$$report"; \
 		exit 1; \
 	fi; \
@@ -523,14 +558,14 @@ validate-crd:
 	@echo "$(BLUE)=== CRD PREREQUISITE CHECKS ===$(NC)"
 	@if [ "$(INSTALL_CRDS)" = "false" ]; then \
 		echo "$(CYAN)--- Checking Facade Operator CRDs (INSTALL_CRDS=false)...$(NC)"; \
-		$(call check_crd_existence,facadeservices.netcracker.com,facadeservices,kubectl apply -f $(REPOS_DIR)/qubership-core-facade-operator/helm-templates/facade-operator/new-crd/facade-service-crd-v1.yaml); \
-		$(call check_crd_existence,gateways.core.netcracker.com,gateways,kubectl apply -f $(REPOS_DIR)/qubership-core-facade-operator/helm-templates/facade-operator/new-crd/gateway-crd-v1.yaml); \
+		$(call check_crd_existence,facadeservices.netcracker.com,facadeservices,kubectl apply -f $(MONOREPO_ROOT)/facade-operator/helm-templates/facade-operator/new-crd/facade-service-crd-v1.yaml); \
+		$(call check_crd_existence,gateways.core.netcracker.com,gateways,kubectl apply -f $(MONOREPO_ROOT)/facade-operator/helm-templates/facade-operator/new-crd/gateway-crd-v1.yaml); \
 		echo "$(CYAN)--- Checking Core Operator CRDs (INSTALL_CRDS=false)...$(NC)"; \
-		$(call check_crd_existence,securities.core.netcracker.com,securities,kubectl apply -f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/new-crd/security.yaml); \
-		$(call check_crd_existence,meshes.core.netcracker.com,meshes,kubectl apply -f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/new-crd/mesh.yaml); \
-		$(call check_crd_existence,dbaases.core.netcracker.com,dbaases,kubectl apply -f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/new-crd/dbaas.yaml); \
-		$(call check_crd_existence,maases.core.netcracker.com,maases,kubectl apply -f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/new-crd/maas.yaml); \
-		$(call check_crd_existence,composites.core.netcracker.com,composites,kubectl apply -f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/new-crd/composite.yaml); \
+		$(call check_crd_existence,securities.core.netcracker.com,securities,kubectl apply -f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/new-crd/security.yaml); \
+		$(call check_crd_existence,meshes.core.netcracker.com,meshes,kubectl apply -f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/new-crd/mesh.yaml); \
+		$(call check_crd_existence,dbaases.core.netcracker.com,dbaases,kubectl apply -f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/new-crd/dbaas.yaml); \
+		$(call check_crd_existence,maases.core.netcracker.com,maases,kubectl apply -f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/new-crd/maas.yaml); \
+		$(call check_crd_existence,composites.core.netcracker.com,composites,kubectl apply -f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/new-crd/composite.yaml); \
 	else \
 		echo "$(CYAN)--- Skipping additional CRD checks (INSTALL_CRDS=true, CRDs will be installed automatically)...$(NC)"; \
 	fi
@@ -560,16 +595,7 @@ clone-repos:
 	@echo "$(YELLOW)--- Cloning required repositories...$(NC)"
 	mkdir -p $(REPOS_DIR)
 	@$(call clone_or_update_repo,qubership-monitoring-operator,https://github.com/Netcracker/qubership-monitoring-operator.git,$(TEST_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-paas-mediation,https://github.com/Netcracker/qubership-core-paas-mediation.git,$(PAAS_MEDIATION_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-control-plane,https://github.com/Netcracker/qubership-core-control-plane.git,$(CONTROL_PLANE_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-ingress-gateway,https://github.com/Netcracker/qubership-core-ingress-gateway.git,$(INGRESS_GATEWAY_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-site-management,https://github.com/Netcracker/qubership-core-site-management.git,$(SITE_MANAGEMENT_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-facade-operator,https://github.com/Netcracker/qubership-core-facade-operator.git,$(FACADE_OPERATOR_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-dbaas-agent,https://github.com/Netcracker/qubership-core-dbaas-agent.git,$(DBAAS_AGENT_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-maas-agent,https://github.com/Netcracker/qubership-core-maas-agent.git,$(MAAS_AGENT_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-core-core-operator,https://github.com/Netcracker/qubership-core-core-operator.git,$(CORE_OPERATOR_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
 	@$(call clone_or_update_repo,qubership-core-config-server,https://github.com/Netcracker/qubership-core-config-server.git,$(CONFIG_SERVER_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
-	@$(call clone_or_update_repo,qubership-mini-core,https://github.com/Netcracker/qubership-mini-core.git,$(CORE_LEGACY_API_CLONE_BRANCH),$(BASELINE_BRANCH),branch-only)
 	@$(call clone_or_update_repo,qubership-dbaas,https://github.com/Netcracker/qubership-dbaas.git,$(DBAAS_REPO_BRANCH),$(BASELINE_BRANCH))
 	@echo ""
 
@@ -715,7 +741,7 @@ apply-facade-operator-crds:
 	@if [ "$(INSTALL_CRDS)" = "true" ]; then \
 		echo "$(YELLOW)--- Create Facade Operator CRDs...$(NC)"; \
 		echo "Creating facadeservices.netcracker.com, gateways.core.netcracker.com CRDs..."; \
-		kubectl apply -f $(REPOS_DIR)/qubership-core-facade-operator/helm-templates/facade-operator/new-crd; \
+		kubectl apply -f $(MONOREPO_ROOT)/facade-operator/helm-templates/facade-operator/new-crd; \
 		echo ""; \
 	else \
 		echo "$(YELLOW)--- Skipping Facade Operator CRDs installation (INSTALL_CRDS=false)...$(NC)"; \
@@ -724,9 +750,9 @@ apply-facade-operator-crds:
 
 deploy-facade-operator: apply-facade-operator-crds
 	@echo "$(YELLOW)--- Setting up Facade Operator...$(NC)"
-	@$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-facade-operator/helm-templates/facade-operator,)
-	helm upgrade --install facade-operator $(REPOS_DIR)/qubership-core-facade-operator/helm-templates/facade-operator -n $(CORE_NAMESPACE) \
-		-f $(REPOS_DIR)/qubership-core-facade-operator/helm-templates/facade-operator/resource-profiles/dev.yaml \
+	@$(call update_helm_dependencies,$(MONOREPO_ROOT)/facade-operator/helm-templates/facade-operator,)
+	helm upgrade --install facade-operator $(MONOREPO_ROOT)/facade-operator/helm-templates/facade-operator -n $(CORE_NAMESPACE) \
+		-f $(MONOREPO_ROOT)/facade-operator/helm-templates/facade-operator/resource-profiles/dev.yaml \
 		-f ./core-values.yaml \
 		--set IMAGE_REPOSITORY=$(FACADE_OPERATOR_IMAGE_REPOSITORY) \
 		--set TAG=$(FACADE_OPERATOR_TAG) \
@@ -737,9 +763,9 @@ deploy-facade-operator: apply-facade-operator-crds
 # that is why SERVICE_MESH_TYPE from core-values.yaml is overriden here 
 deploy-ingress-gateway: 
 	@echo "$(YELLOW)--- Setting up Ingress Gateway...$(NC)"
-	@$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-ingress-gateway/helm-templates/frontend-gateway,)
-	helm upgrade --install ingress-gateway $(REPOS_DIR)/qubership-core-ingress-gateway/helm-templates/frontend-gateway -n $(CORE_NAMESPACE) \
-		-f $(REPOS_DIR)/qubership-core-ingress-gateway/helm-templates/frontend-gateway/resource-profiles/dev.yaml \
+	@$(call update_helm_dependencies,$(MONOREPO_ROOT)/ingress-gateway/helm-templates/frontend-gateway,)
+	helm upgrade --install ingress-gateway $(MONOREPO_ROOT)/ingress-gateway/helm-templates/frontend-gateway -n $(CORE_NAMESPACE) \
+		-f $(MONOREPO_ROOT)/ingress-gateway/helm-templates/frontend-gateway/resource-profiles/dev.yaml \
 		-f ./core-values.yaml \
 		--set CLOUD_PUBLIC_HOST=$(INGRESS_GATEWAY_CLOUD_PUBLIC_HOST) \
 		--set CLOUD_PRIVATE_HOST=$(INGRESS_GATEWAY_CLOUD_PRIVATE_HOST) \
@@ -751,9 +777,9 @@ deploy-ingress-gateway:
 
 deploy-site-management: 
 	@echo "$(YELLOW)--- Setting up Site Management...$(NC)"
-	@$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-site-management/helm-templates/site-management,)
-	helm upgrade --install site-management $(REPOS_DIR)/qubership-core-site-management/helm-templates/site-management -n $(CORE_NAMESPACE) \
-		-f $(REPOS_DIR)/qubership-core-site-management/helm-templates/site-management/resource-profiles/dev.yaml \
+	@$(call update_helm_dependencies,$(MONOREPO_ROOT)/site-management/helm-templates/site-management,)
+	helm upgrade --install site-management $(MONOREPO_ROOT)/site-management/helm-templates/site-management -n $(CORE_NAMESPACE) \
+		-f $(MONOREPO_ROOT)/site-management/helm-templates/site-management/resource-profiles/dev.yaml \
 		-f ./core-values.yaml \
 		--set IMAGE_REPOSITORY=$(SITE_MANAGEMENT_IMAGE_REPOSITORY) \
 		--set TAG=$(SITE_MANAGEMENT_TAG) \
@@ -762,10 +788,10 @@ deploy-site-management:
 
 deploy-paas-mediation: 
 	@echo "$(YELLOW)--- Setting up PaaS Mediation...$(NC)"
-	@$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-paas-mediation/helm-templates/paas-mediation,)
+	@$(call update_helm_dependencies,$(MONOREPO_ROOT)/paas-mediation/helm-templates/paas-mediation,)
 	helm upgrade --install -n $(CORE_NAMESPACE) $(CREATE_NAMESPACE_OPTION) \
-		paas-mediation $(REPOS_DIR)/qubership-core-paas-mediation/helm-templates/paas-mediation \
-		-f $(REPOS_DIR)/qubership-core-paas-mediation/helm-templates/paas-mediation/resource-profiles/dev.yaml \
+		paas-mediation $(MONOREPO_ROOT)/paas-mediation/helm-templates/paas-mediation \
+		-f $(MONOREPO_ROOT)/paas-mediation/helm-templates/paas-mediation/resource-profiles/dev.yaml \
 		-f ./core-values.yaml \
 		--set IMAGE_REPOSITORY=$(PAAS_MEDIATION_IMAGE_REPOSITORY) \
 		--set TAG=$(PAAS_MEDIATION_TAG) \
@@ -774,10 +800,10 @@ deploy-paas-mediation:
 
 deploy-control-plane: 
 	@echo "$(YELLOW)--- Setting up Control Plane...$(NC)"
-	@$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-control-plane/helm-templates/control-plane,)
+	@$(call update_helm_dependencies,$(MONOREPO_ROOT)/control-plane/helm-templates/control-plane,)
 	helm upgrade --install -n $(CORE_NAMESPACE) $(CREATE_NAMESPACE_OPTION) \
-		control-plane $(REPOS_DIR)/qubership-core-control-plane/helm-templates/control-plane \
-		-f $(REPOS_DIR)/qubership-core-control-plane/helm-templates/control-plane/resource-profiles/dev.yaml \
+		control-plane $(MONOREPO_ROOT)/control-plane/helm-templates/control-plane \
+		-f $(MONOREPO_ROOT)/control-plane/helm-templates/control-plane/resource-profiles/dev.yaml \
 		-f ./core-values.yaml \
 		--set IMAGE_REPOSITORY=$(CONTROL_PLANE_IMAGE_REPOSITORY) \
 		--set TAG=$(CONTROL_PLANE_TAG) \
@@ -787,9 +813,9 @@ deploy-control-plane:
 deploy-dbaas-agent:
 	@if [ "$(INSTALL_DBAAS_AGENT)" = "true" ]; then \
 		echo "$(YELLOW)--- Setting up DBaaS agent...$(NC)"; \
-		$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-dbaas-agent/helm-templates/dbaas-agent,); \
-		helm upgrade --install dbaas-agent $(REPOS_DIR)/qubership-core-dbaas-agent/helm-templates/dbaas-agent -n $(CORE_NAMESPACE) \
-			-f $(REPOS_DIR)/qubership-core-dbaas-agent/helm-templates/dbaas-agent/resource-profiles/dev.yaml \
+		$(call update_helm_dependencies,$(MONOREPO_ROOT)/dbaas-agent/helm-templates/dbaas-agent,); \
+		helm upgrade --install dbaas-agent $(MONOREPO_ROOT)/dbaas-agent/helm-templates/dbaas-agent -n $(CORE_NAMESPACE) \
+			-f $(MONOREPO_ROOT)/dbaas-agent/helm-templates/dbaas-agent/resource-profiles/dev.yaml \
 			-f ./core-values.yaml \
 			--set IMAGE_REPOSITORY=$(DBAAS_AGENT_IMAGE_REPOSITORY) \
 			--set TAG=$(DBAAS_AGENT_TAG) \
@@ -804,9 +830,9 @@ deploy-dbaas-agent:
 deploy-maas-agent:
 	@if [ "$(INSTALL_MAAS)" = "true" ] && [ "$(INSTALL_MAAS_AGENT)" = "true" ]; then \
 		echo "$(YELLOW)--- Setting up MaaS agent...$(NC)"; \
-		$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-maas-agent/helm-templates/maas-agent,); \
-		helm upgrade --install maas-agent $(REPOS_DIR)/qubership-core-maas-agent/helm-templates/maas-agent -n $(CORE_NAMESPACE) \
-			-f $(REPOS_DIR)/qubership-core-maas-agent/helm-templates/maas-agent/resource-profiles/dev.yaml \
+		$(call update_helm_dependencies,$(MONOREPO_ROOT)/maas-agent/helm-templates/maas-agent,); \
+		helm upgrade --install maas-agent $(MONOREPO_ROOT)/maas-agent/helm-templates/maas-agent -n $(CORE_NAMESPACE) \
+			-f $(MONOREPO_ROOT)/maas-agent/helm-templates/maas-agent/resource-profiles/dev.yaml \
 			-f ./core-values.yaml \
 			--set IMAGE_REPOSITORY=$(MAAS_AGENT_IMAGE_REPOSITORY) \
 			--set TAG=$(MAAS_AGENT_TAG) \
@@ -823,7 +849,7 @@ deploy-maas-agent:
 apply-core-operator-crds:
 	@if [ "$(INSTALL_CRDS)" = "true" ]; then \
 		echo "$(YELLOW)--- Applying Core Operator CRDs...$(NC)"; \
-		kubectl apply -f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/new-crd; \
+		kubectl apply -f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/new-crd; \
 		echo ""; \
 	else \
 		echo "$(YELLOW)--- Skipping Core Operator CRDs installation (INSTALL_CRDS=false)...$(NC)"; \
@@ -832,9 +858,9 @@ apply-core-operator-crds:
 
 deploy-core-operator: apply-core-operator-crds
 	@echo "$(YELLOW)--- Setting up Core Operator...$(NC)"
-	@$(call update_helm_dependencies,$(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator,)
-	helm upgrade --install core-operator $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator -n $(CORE_NAMESPACE) \
-		-f $(REPOS_DIR)/qubership-core-core-operator/helm-templates/core-operator/resource-profiles/dev.yaml \
+	@$(call update_helm_dependencies,$(MONOREPO_ROOT)/core-operator/helm-templates/core-operator,)
+	helm upgrade --install core-operator $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator -n $(CORE_NAMESPACE) \
+		-f $(MONOREPO_ROOT)/core-operator/helm-templates/core-operator/resource-profiles/dev.yaml \
 		-f ./core-values.yaml \
 		--set IMAGE_REPOSITORY=$(CORE_OPERATOR_IMAGE_REPOSITORY) \
 		--set TAG=$(CORE_OPERATOR_TAG) \
@@ -866,9 +892,9 @@ deploy-config-server:
 deploy-core-legacy-api:
 	@if [ "$(INSTALL_CORE_LEGACY_API)" = "true" ]; then \
 		echo "$(YELLOW)--- Setting up core-legacy-api...$(NC)"; \
-		$(call update_helm_dependencies,$(REPOS_DIR)/qubership-mini-core/core-legacy-api/helm-templates/core-legacy-api,); \
-		helm upgrade --install core-legacy-api $(REPOS_DIR)/qubership-mini-core/core-legacy-api/helm-templates/core-legacy-api -n $(CORE_NAMESPACE) \
-			-f $(REPOS_DIR)/qubership-mini-core/core-legacy-api/helm-templates/core-legacy-api/resource-profiles/dev.yaml \
+		$(call update_helm_dependencies,$(MONOREPO_ROOT)/core-legacy-api/core-legacy-api/helm-templates/core-legacy-api,); \
+		helm upgrade --install core-legacy-api $(MONOREPO_ROOT)/core-legacy-api/core-legacy-api/helm-templates/core-legacy-api -n $(CORE_NAMESPACE) \
+			-f $(MONOREPO_ROOT)/core-legacy-api/core-legacy-api/helm-templates/core-legacy-api/resource-profiles/dev.yaml \
 			-f ./core-values.yaml \
 			--set IMAGE_REPOSITORY=$(CORE_LEGACY_API_IMAGE_REPOSITORY) \
 			--set TAG=$(CORE_LEGACY_API_TAG) \

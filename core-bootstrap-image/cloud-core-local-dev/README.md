@@ -171,6 +171,9 @@ The script uses a `.mk` configuration file to define all installation parameters
 | Parameter Name | Example Value | Description |
 |---|---|---|
 | **Installation Options (not propagetd to helm values)** |
+| `MONOREPO_BRANCH` | `feature/my-fix` | Monorepo branch whose core service images are installed. Defaults to the branch of the checkout; set it on a detached HEAD, where the install stops with `is not on a branch; set MONOREPO_BRANCH`. A service with no image of this branch takes the image of `BASELINE_BRANCH` |
+| `BASELINE_BRANCH` | `main`/`tmp-lts/0.0.x` | Branch whose images replace those that `MONOREPO_BRANCH` has not built: `main`, or the `tmp-lts/*` branch the pull request targets |
+| `MONOREPO_ROOT` | `../..` | Root of the monorepo checkout the core service charts are taken from |
 | `CREATE_NAMESPACE` | `true`/`false` | Automatically create namespaces if they don't exist |
 | `INSTALL_CRDS` | `true`/`false` | Install Custom Resource Definitions |
 | `INSTALL_METRICS_SERVER` | `true`/`false` | Install Kubernetes metrics server |
@@ -306,17 +309,11 @@ The installation script performs the following stages:
 - Validates namespace existence (if `CREATE_NAMESPACE=false`)
 
 ### Stage 2: Repository Setup
-- Clones required repositories:
+- Clones the repositories that are not part of the monorepo:
   - `qubership-monitoring-operator`
-  - `qubership-core-paas-mediation`
-  - `qubership-core-control-plane`
-  - `qubership-core-ingress-gateway`
-  - `qubership-core-site-management`
-  - `qubership-core-facade-operator`
-  - `qubership-core-dbaas-agent`
-  - `qubership-core-core-operator`
   - `qubership-core-config-server`
-  - `qubership-mini-core`
+  - `qubership-dbaas`
+- Takes the charts of the other core services from the monorepo checkout, `MONOREPO_ROOT`
 
 ### Stage 3: Values File Generation
 - Generates `core-values.yaml` from `core-values.envsubst` template
