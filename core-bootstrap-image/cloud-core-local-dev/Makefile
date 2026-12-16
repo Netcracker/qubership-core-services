@@ -206,6 +206,7 @@ endef
 # sha, or the merge commit of a pull request) has no branch: MONOREPO_BRANCH must then be set.
 MONOREPO_ROOT ?= $(abspath $(CURDIR)/../..)
 MONOREPO_BRANCH ?= $(shell git -C '$(MONOREPO_ROOT)' rev-parse --abbrev-ref HEAD 2>/dev/null)
+MONOREPO_SHA := $(shell git -C '$(MONOREPO_ROOT)' rev-parse HEAD 2>/dev/null)
 
 # main and the tmp-lts/* branches build every image, so the whole set is taken from their tag
 MONOREPO_FULL_SET := $(filter main tmp-lts/%,$(MONOREPO_BRANCH))
@@ -327,6 +328,7 @@ define resolved_refs_report
 	$(call ref_row,INSTALL_DBAAS_AGENT,$(INSTALL_DBAAS_AGENT),$(if $(filter file default,$(origin INSTALL_DBAAS_AGENT)),default (off in the k8s mode),explicit)); \
 	$(call ref_row,INSTALL_MAAS_AGENT,$(INSTALL_MAAS_AGENT),$(if $(filter file default,$(origin INSTALL_MAAS_AGENT)),default (off in the k8s mode),explicit)); \
 	$(call ref_row,MONOREPO_BRANCH,$(MONOREPO_BRANCH),$(if $(filter file,$(origin MONOREPO_BRANCH)),checkout of $(MONOREPO_ROOT),explicit)); \
+	$(call ref_row,MONOREPO_SHA,$(MONOREPO_SHA),checkout of $(MONOREPO_ROOT)); \
 	$(foreach s,$(CORE_SERVICES),$(call ref_row,$(s)_TAG,$($(s)_TAG),$($(s)_TAG_SOURCE)); ) \
 	$(call ref_row,CONFIG_SERVER_BRANCH,$(CONFIG_SERVER_CLONE_BRANCH),$(CONFIG_SERVER_BRANCH_SOURCE)); \
 	$(call ref_row,DBAAS_REPO_BRANCH,$(DBAAS_REPO_BRANCH),$(DBAAS_REPO_BRANCH_SOURCE)); \
