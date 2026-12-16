@@ -50,12 +50,9 @@
 # =============================================================================
 
 # Note which dependency refs the caller sets from outside (command line or environment): the files
-# included below only ever give them defaults. See "DEPENDENCY REFS" further down.
+# included below only ever give them defaults. See "BRANCH AND IMAGE TAG RESOLUTION" further down.
 ifeq ($(origin ISTIO_REPO_BRANCH),undefined)
 ISTIO_REPO_BRANCH_UNSET := true
-endif
-ifeq ($(origin CORE_MESH_CONFIG_REPO_BRANCH),undefined)
-CORE_MESH_CONFIG_REPO_BRANCH_UNSET := true
 endif
 ifeq ($(origin DBAAS_REPO_BRANCH),undefined)
 DBAAS_REPO_BRANCH_UNSET := true
@@ -125,16 +122,19 @@ endif
 # branch, else at main. Its image tag is latest for main and <branch, / replaced by ->-snapshot for
 # another branch, unless CONFIG_SERVER_TAG is set.
 #
-# ISTIO_REPO_BRANCH, CORE_MESH_CONFIG_REPO_BRANCH, DBAAS_REPO_BRANCH and MAAS_BRANCH are resolved in
-# this order:
+# The core-mesh-config chart is taken from the checkout as well, from
+# qubership-core-mesh-config/helm-templates/qubership-core-mesh-config.
+#
+# ISTIO_REPO_BRANCH, DBAAS_REPO_BRANCH and MAAS_BRANCH are resolved in this order:
 #   1. a value set from outside (make VAR=... or the environment) is used as is;
-#   2. otherwise TEST_BRANCH, if it is set and that branch exists in the dependency's repository;
+#   2. otherwise TEST_BRANCH, if it is not main and that branch exists in the dependency's
+#      repository;
 #   3. otherwise the value pinned in dependencies.mk.
-# Step 2 only applies when TEST_BRANCH differs from BASELINE_BRANCH. Equal values mean nothing
-# is being tested on a separate branch, and the pin in dependencies.mk should win over
-# TEST_BRANCH. Each pin and each explicit value is a branch or a tag, not a commit sha;
-# TEST_BRANCH is a branch. These are the versions of qubership-dbaas, which is released with semver
-# tags rather than by release line, and of qubership-maas, istio and core-mesh-config.
+# TEST_BRANCH defaults to MONOREPO_BRANCH, so a feature branch of the monorepo picks up a branch of
+# the same name in a dependency. main takes the pins, and so does a tmp-lts/* branch, which these
+# repositories do not have. Each pin and each explicit value is a branch or a tag, not a commit
+# sha; TEST_BRANCH is a branch. These are the versions of qubership-dbaas, which is released with
+# semver tags rather than by release line, and of qubership-maas and istio.
 #
 # DBAAS_TAG follows DBAAS_REPO_BRANCH: latest for main, <branch>-snapshot for another branch, and
 # the tag itself (a release such as v6.15.1) for a tag. An explicit DBAAS_TAG always wins.
@@ -181,7 +181,7 @@ endef
 # dependencies.mk were included, when the caller had not set the variable.
 define dependency_ref
 $(1)_SOURCE := $$(if $$($(1)_UNSET),pin (dependencies.mk),explicit)
-ifneq ($$(TEST_BRANCH),$$(BASELINE_BRANCH))
+ifneq ($$(TEST_BRANCH),main)
 ifdef $(1)_UNSET
 ifneq ($$(call branch_exists,$(2),$$(TEST_BRANCH)),)
 $(1) := $$(TEST_BRANCH)
@@ -207,6 +207,8 @@ endef
 MONOREPO_ROOT ?= $(abspath $(CURDIR)/../..)
 MONOREPO_BRANCH ?= $(shell git -C '$(MONOREPO_ROOT)' rev-parse --abbrev-ref HEAD 2>/dev/null)
 MONOREPO_SHA := $(shell git -C '$(MONOREPO_ROOT)' rev-parse HEAD 2>/dev/null)
+# the branch of config-server and of the dependencies to test; see BRANCH AND IMAGE TAG RESOLUTION above
+TEST_BRANCH ?= $(MONOREPO_BRANCH)
 
 # main and the tmp-lts/* branches build every image, so the whole set is taken from their tag
 MONOREPO_FULL_SET := $(filter main tmp-lts/%,$(MONOREPO_BRANCH))
@@ -274,7 +276,6 @@ $(eval $(call core_service,CONFIG_SERVER,https://github.com/Netcracker/qubership
 $(eval $(call dependency_ref,DBAAS_REPO_BRANCH,https://github.com/Netcracker/qubership-dbaas.git))
 $(eval $(call dependency_ref,MAAS_BRANCH,https://github.com/Netcracker/qubership-maas.git))
 $(eval $(call dependency_ref,ISTIO_REPO_BRANCH,https://github.com/Netcracker/qubership-istio.git))
-$(eval $(call dependency_ref,CORE_MESH_CONFIG_REPO_BRANCH,https://github.com/Netcracker/qubership-core-mesh-config.git))
 
 # dbaas-aggregator and its hook image, not dbaas-agent; see run_dbaas_operation
 ifeq ($(origin DBAAS_TAG),undefined)
@@ -320,7 +321,7 @@ define resolved_refs_report
 	echo ""; \
 	echo "| Setting | Value | Source |"; \
 	echo "| --- | --- | --- |"; \
-	$(call ref_row,TEST_BRANCH,$(TEST_BRANCH),$(if $(TEST_BRANCH),explicit,not set)); \
+	$(call ref_row,TEST_BRANCH,$(TEST_BRANCH),$(if $(filter file,$(origin TEST_BRANCH)),follows MONOREPO_BRANCH,explicit)); \
 	$(call ref_row,BASELINE_BRANCH,$(BASELINE_BRANCH),$(if $(filter file default,$(origin BASELINE_BRANCH)),default (local.mk),explicit)); \
 	$(call ref_row,M2M_AUTH_MODE,$(M2M_AUTH_MODE),$(if $(filter file default,$(origin M2M_AUTH_MODE)),default (local.mk),explicit)); \
 	$(call ref_row,DBAAS_M2M_AUTH_MODE,$(DBAAS_M2M_AUTH_MODE),$(if $(filter file default,$(origin DBAAS_M2M_AUTH_MODE)),follows M2M_AUTH_MODE,explicit)); \
@@ -336,7 +337,6 @@ define resolved_refs_report
 	$(call ref_row,MAAS_BRANCH,$(MAAS_BRANCH),$(MAAS_BRANCH_SOURCE)); \
 	$(call ref_row,MaaS image tag,$(MAAS_IMAGE_TAG),$(MAAS_IMAGE_TAG_SOURCE)); \
 	$(call ref_row,ISTIO_REPO_BRANCH,$(ISTIO_REPO_BRANCH),$(ISTIO_REPO_BRANCH_SOURCE)); \
-	$(call ref_row,CORE_MESH_CONFIG_REPO_BRANCH,$(CORE_MESH_CONFIG_REPO_BRANCH),$(CORE_MESH_CONFIG_REPO_BRANCH_SOURCE)); \
 	$(call ref_row,CONSUL_VERSION,$(CONSUL_VERSION),$(if $(filter file,$(origin CONSUL_VERSION)),pin (dependencies.mk),explicit)); \
 	echo ""; \
 }
@@ -1364,13 +1364,13 @@ define run_core_mesh_config_operation
 	set -e; \
 	echo "$(CYAN)--- Using core-mesh-config config file: core-mesh-config/$(MESH_CONFIG_FILE)$(NC)"; \
 	echo "$(CYAN)--- Using Istio namespace: $(ISTIO_NAMESPACE)$(NC)"; \
-	echo "$(CYAN)--- Using core-mesh-config branch: $(CORE_MESH_CONFIG_REPO_BRANCH)$(NC)"; \
+	echo "$(CYAN)--- Using core-mesh-config chart: $(MONOREPO_ROOT)/qubership-core-mesh-config/helm-templates/qubership-core-mesh-config$(NC)"; \
 	echo "$(CYAN)--- Enable mesh for namespaces: $(CORE_NAMESPACE)$(NC)"; \
 	echo "$(CYAN)--- Using SERVICE_MESH_TYPE: $(if $(filter true,$(INSTALL_ISTIO)),Istio,Core)$(NC)"; \
 	if (cd core-mesh-config && '$(MAKE)' $(1) CONFIG_FILE=$(MESH_CONFIG_FILE) \
 		ISTIO_NAMESPACE=$(ISTIO_NAMESPACE) \
 		MESH_NAMESPACES=$(CORE_NAMESPACE) \
-		CORE_MESH_CONFIG_REPO_BRANCH=$(CORE_MESH_CONFIG_REPO_BRANCH) \
+		MESH_CHART_DIR='$(MONOREPO_ROOT)/qubership-core-mesh-config/helm-templates/qubership-core-mesh-config' \
 		MONITORING_ENABLED=$(MONITORING_ENABLED) \
 		SERVICE_MESH_TYPE=$(if $(filter true,$(INSTALL_ISTIO)),Istio,Core)); then \
 		echo "$(GREEN)=== Core mesh config $(1) completed successfully$(NC)"; \

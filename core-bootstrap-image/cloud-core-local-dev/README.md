@@ -173,7 +173,8 @@ The script uses a `.mk` configuration file to define all installation parameters
 | **Installation Options (not propagetd to helm values)** |
 | `MONOREPO_BRANCH` | `feature/my-fix` | Monorepo branch whose core service images are installed. Defaults to the branch of the checkout; set it on a detached HEAD, where the install stops with `is not on a branch; set MONOREPO_BRANCH`. A service with no image of this branch takes the image of `BASELINE_BRANCH` |
 | `BASELINE_BRANCH` | `main`/`tmp-lts/0.0.x` | Branch whose images replace those that `MONOREPO_BRANCH` has not built: `main`, or the `tmp-lts/*` branch the pull request targets |
-| `MONOREPO_ROOT` | `../..` | Root of the monorepo checkout the core service charts are taken from |
+| `MONOREPO_ROOT` | `../..` | Root of the monorepo checkout the core service and core-mesh-config charts are taken from |
+| `TEST_BRANCH` | `feature/my-fix` | Branch of config-server, DBaaS, MaaS and Istio to test. A repository that has it, when it is not `main`, is taken at it; the others at the pin in `dependencies.mk` (config-server at `main`). Defaults to `MONOREPO_BRANCH` |
 | `CREATE_NAMESPACE` | `true`/`false` | Automatically create namespaces if they don't exist |
 | `INSTALL_CRDS` | `true`/`false` | Install Custom Resource Definitions |
 | `INSTALL_METRICS_SERVER` | `true`/`false` | Install Kubernetes metrics server |
