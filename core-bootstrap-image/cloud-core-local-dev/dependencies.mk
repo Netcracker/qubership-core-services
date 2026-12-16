@@ -7,7 +7,7 @@
 #
 # A ref is resolved in this order, see "BRANCH AND IMAGE TAG RESOLUTION" in the Makefile:
 #   1. a value set from outside (make VAR=..., or the environment);
-#   2. TEST_BRANCH (by default the branch of the monorepo checkout), if it is not main and the
+#   2. TEST_BRANCH, the monorepo branch under test, if it is not main and the
 #      dependency's repository has a branch of that name;
 #   3. the pin below.
 # The pin, not BASELINE_BRANCH, is the fallback: these repositories have no tmp-lts/* branches.

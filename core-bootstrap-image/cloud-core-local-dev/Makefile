@@ -104,11 +104,18 @@ endif
 # and every tmp-lts/* branch have the full set of images under their tag, the baseline. A pull
 # request has only the images of the services it changes, under the tag of its head branch.
 #
+# TEST_BRANCH and BASELINE_BRANCH must be set, and the checkout must be on TEST_BRANCH:
+#   TEST_BRANCH      the monorepo branch under test, the branch of the checkout;
+#   BASELINE_BRANCH  the branch TEST_BRANCH is based on: main, or the tmp-lts/* branch it was cut
+#                    from or a pull request targets. On main and on a tmp-lts/* branch it is the
+#                    branch itself.
+#
 # The image tag of each service built in the monorepo is the first of:
 #   1. <SERVICE>_TAG, when set from outside (make VAR=... or the environment);
-#   2. the tag of MONOREPO_BRANCH, when it is main or a tmp-lts/* branch, or when the service has
-#      an image under that tag in ghcr.io;
-#   3. the tag of BASELINE_BRANCH: main, or the tmp-lts/* branch the pull request targets.
+#   2. the tag of TEST_BRANCH, when the service has an image under that tag in ghcr.io;
+#   3. the tag of BASELINE_BRANCH.
+# On main and on a tmp-lts/* branch both tags are the same, so a service that has no image there
+# is reported NOT FOUND, and install stops.
 # A service counts as changed in the branch when it has an image under the branch tag. This rule
 # is temporary: it also takes an image left over from changes reverted since, or from an older pull
 # request of a branch with the same name.
@@ -130,8 +137,9 @@ endif
 #   2. otherwise TEST_BRANCH, if it is not main and that branch exists in the dependency's
 #      repository;
 #   3. otherwise the value pinned in dependencies.mk.
-# TEST_BRANCH defaults to MONOREPO_BRANCH, so a feature branch of the monorepo picks up a branch of
-# the same name in a dependency. main takes the pins, and so does a tmp-lts/* branch, which these
+# A feature branch of the monorepo therefore picks up a branch of the same name in a dependency.
+# For a feature that changes only a dependency, create an empty monorepo branch of that name, or
+# set the dependency's variable. main takes the pins, and so does a tmp-lts/* branch, which these
 # repositories do not have. Each pin and each explicit value is a branch or a tag, not a commit
 # sha; TEST_BRANCH is a branch. These are the versions of qubership-dbaas, which is released with
 # semver tags rather than by release line, and of qubership-maas and istio.
@@ -202,27 +210,30 @@ $(if $(filter ghcr.io/%,$(1)),$(strip $(shell \
 		"https://ghcr.io/v2/$$path/manifests/$(2)" 2>/dev/null)))
 endef
 
-# Root of the monorepo checkout, and the branch it is on. A detached HEAD (a checkout by commit
-# sha, or the merge commit of a pull request) has no branch: MONOREPO_BRANCH must then be set.
+# Root of the monorepo checkout, the branch it is on ("HEAD" when detached), and its commit
 MONOREPO_ROOT ?= $(abspath $(CURDIR)/../..)
-MONOREPO_BRANCH ?= $(shell git -C '$(MONOREPO_ROOT)' rev-parse --abbrev-ref HEAD 2>/dev/null)
+MONOREPO_CHECKOUT_BRANCH := $(shell git -C '$(MONOREPO_ROOT)' rev-parse --abbrev-ref HEAD 2>/dev/null)
 MONOREPO_SHA := $(shell git -C '$(MONOREPO_ROOT)' rev-parse HEAD 2>/dev/null)
-# the branch of config-server and of the dependencies to test; see BRANCH AND IMAGE TAG RESOLUTION above
-TEST_BRANCH ?= $(MONOREPO_BRANCH)
-
-# main and the tmp-lts/* branches build every image, so the whole set is taken from their tag
-MONOREPO_FULL_SET := $(filter main tmp-lts/%,$(MONOREPO_BRANCH))
 
 # Image tags as docker-buildx.yml writes them: a full build (push to main, or the workflow_dispatch
-# run of a tmp-lts/* branch) replaces / with _; a pull request also lower-cases the name.
+# run of a tmp-lts/* branch) replaces / with _; a pull request also lower-cases the name. The image
+# of TEST_BRANCH is looked up in the pull request form, so the full build of a branch with capitals,
+# run by hand, is not found.
 BASELINE_TAG := $(subst /,_,$(BASELINE_BRANCH))
-MONOREPO_TAG := $(if $(MONOREPO_FULL_SET),$(subst /,_,$(MONOREPO_BRANCH)),$(shell printf '%s' '$(MONOREPO_BRANCH)' | tr '/A-Z' '_a-z'))
+TEST_TAG := $(shell printf '%s' '$(TEST_BRANCH)' | tr '/A-Z' '_a-z')
 
-# The tags of a detached HEAD would all fall back to the baseline, so the targets that resolve
-# images stop instead. The default goal is resolved-refs.
+# The charts come from the checkout and the images from the tag of TEST_BRANCH, so the targets that
+# resolve images stop when either branch is not set or the checkout is on another branch. The
+# default goal is resolved-refs.
 ifneq ($(filter-out help uninstall% clean%,$(or $(MAKECMDGOALS),resolved-refs)),)
-ifeq ($(filter-out HEAD,$(MONOREPO_BRANCH)),)
-$(error $(MONOREPO_ROOT) is not on a branch; set MONOREPO_BRANCH to the branch whose images to install)
+ifeq ($(TEST_BRANCH),)
+$(error TEST_BRANCH is not set; set it to the monorepo branch to install, the branch of $(MONOREPO_ROOT))
+endif
+ifeq ($(BASELINE_BRANCH),)
+$(error BASELINE_BRANCH is not set; set it to main or to the tmp-lts/* branch that TEST_BRANCH is based on, or to TEST_BRANCH itself on main and on a tmp-lts/* branch)
+endif
+ifneq ($(TEST_BRANCH),$(MONOREPO_CHECKOUT_BRANCH))
+$(error $(MONOREPO_ROOT) is on '$(MONOREPO_CHECKOUT_BRANCH)', not on TEST_BRANCH '$(TEST_BRANCH)'; check out TEST_BRANCH)
 endif
 endif
 
@@ -235,19 +246,18 @@ ifneq ($$(filter-out file undefined,$$(origin $(1)_IMAGE)),)
 $(1)_TAG_SOURCE := not used, $(1)_IMAGE is set
 else ifneq ($$(origin $(1)_TAG),undefined)
 $(1)_TAG_SOURCE := explicit
-else ifneq ($$(MONOREPO_FULL_SET),)
-$(1)_TAG := $$(MONOREPO_TAG)
-$(1)_TAG_SOURCE := MONOREPO_BRANCH
+else ifeq ($$(TEST_BRANCH),)
+$(1)_TAG_SOURCE := not resolved, TEST_BRANCH is not set
 else
-$(1)_LOOKUP := $$(call ghcr_tag_status,$$($(1)_IMAGE_REPOSITORY),$$(MONOREPO_TAG))
+$(1)_LOOKUP := $$(call ghcr_tag_status,$$($(1)_IMAGE_REPOSITORY),$$(TEST_TAG))
 ifeq ($$($(1)_LOOKUP),200)
-$(1)_TAG := $$(MONOREPO_TAG)
-$(1)_TAG_SOURCE := MONOREPO_BRANCH (image of the branch)
+$(1)_TAG := $$(TEST_TAG)
+$(1)_TAG_SOURCE := TEST_BRANCH (image of the branch)
 else ifeq ($$($(1)_LOOKUP),404)
 $(1)_TAG := $$(BASELINE_TAG)
 $(1)_TAG_SOURCE := BASELINE_BRANCH (no image of the branch)
 else
-$$(error Cannot check $$($(1)_IMAGE_REPOSITORY):$$(MONOREPO_TAG) in ghcr.io (HTTP '$$($(1)_LOOKUP)'); set $(1)_TAG)
+$$(error Cannot check $$($(1)_IMAGE_REPOSITORY):$$(TEST_TAG) in ghcr.io (HTTP '$$($(1)_LOOKUP)'); set $(1)_TAG)
 endif
 endif
 endef
@@ -300,8 +310,8 @@ endif
 # =============================================================================
 #
 # resolved-refs prints every resolved branch and image tag as a Markdown table, with where the
-# value came from: set from outside (explicit), the checkout, MONOREPO_BRANCH, BASELINE_BRANCH,
-# TEST_BRANCH, a former package, a pin in dependencies.mk, or derived from a branch. Then it looks every image up in ghcr.io and prints a
+# value came from: set from outside (explicit), the checkout, TEST_BRANCH, BASELINE_BRANCH, a
+# former package, a pin in dependencies.mk, or derived from a branch. Then it looks every image up in ghcr.io and prints a
 # second table with the status of each: found, NOT FOUND, or not checked. install runs it first, so
 # the report is at the top of the log, and it is printed in full before the install stops for an
 # image that does not exist: there is no point in waiting for the cluster to fail pulling it.
@@ -321,14 +331,13 @@ define resolved_refs_report
 	echo ""; \
 	echo "| Setting | Value | Source |"; \
 	echo "| --- | --- | --- |"; \
-	$(call ref_row,TEST_BRANCH,$(TEST_BRANCH),$(if $(filter file,$(origin TEST_BRANCH)),follows MONOREPO_BRANCH,explicit)); \
-	$(call ref_row,BASELINE_BRANCH,$(BASELINE_BRANCH),$(if $(filter file default,$(origin BASELINE_BRANCH)),default (local.mk),explicit)); \
+	$(call ref_row,TEST_BRANCH,$(TEST_BRANCH),explicit); \
+	$(call ref_row,BASELINE_BRANCH,$(BASELINE_BRANCH),explicit); \
 	$(call ref_row,M2M_AUTH_MODE,$(M2M_AUTH_MODE),$(if $(filter file default,$(origin M2M_AUTH_MODE)),default (local.mk),explicit)); \
 	$(call ref_row,DBAAS_M2M_AUTH_MODE,$(DBAAS_M2M_AUTH_MODE),$(if $(filter file default,$(origin DBAAS_M2M_AUTH_MODE)),follows M2M_AUTH_MODE,explicit)); \
 	$(call ref_row,MAAS_M2M_AUTH_MODE,$(MAAS_M2M_AUTH_MODE),$(if $(filter file default,$(origin MAAS_M2M_AUTH_MODE)),follows M2M_AUTH_MODE,explicit)); \
 	$(call ref_row,INSTALL_DBAAS_AGENT,$(INSTALL_DBAAS_AGENT),$(if $(filter file default,$(origin INSTALL_DBAAS_AGENT)),default (off in the k8s mode),explicit)); \
 	$(call ref_row,INSTALL_MAAS_AGENT,$(INSTALL_MAAS_AGENT),$(if $(filter file default,$(origin INSTALL_MAAS_AGENT)),default (off in the k8s mode),explicit)); \
-	$(call ref_row,MONOREPO_BRANCH,$(MONOREPO_BRANCH),$(if $(filter file,$(origin MONOREPO_BRANCH)),checkout of $(MONOREPO_ROOT),explicit)); \
 	$(call ref_row,MONOREPO_SHA,$(MONOREPO_SHA),checkout of $(MONOREPO_ROOT)); \
 	$(foreach s,$(CORE_SERVICES),$(call ref_row,$(s)_TAG,$($(s)_TAG),$($(s)_TAG_SOURCE)); ) \
 	$(call ref_row,CONFIG_SERVER_BRANCH,$(CONFIG_SERVER_CLONE_BRANCH),$(CONFIG_SERVER_BRANCH_SOURCE)); \
@@ -423,7 +432,7 @@ resolved-refs:
 	if grep -q 'NOT FOUND' "$$report"; then \
 		echo "$(RED)Error: these images do not exist in ghcr.io:$(NC)"; \
 		grep 'NOT FOUND' "$$report" | cut -d'|' -f2; \
-		echo "$(CYAN)Set the tag of the service, or BASELINE_BRANCH, to one that has an image; CHECK_IMAGES=false skips this check.$(NC)"; \
+		echo "$(CYAN)Set the tag of the service, or on a feature branch BASELINE_BRANCH, to one that has an image; CHECK_IMAGES=false skips this check.$(NC)"; \
 		rm -f "$$report"; \
 		exit 1; \
 	fi; \

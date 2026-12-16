@@ -102,13 +102,14 @@ RABBIT_INSTANCES ?=
 # and in lower case. How each tag is chosen is described in "BRANCH AND IMAGE TAG RESOLUTION" in
 # the main Makefile.
 #
-# MONOREPO_BRANCH is the monorepo branch to install. It defaults to the branch of the checkout, and
-# must be set on a detached HEAD, such as the merge commit that a pull request build checks out.
+# Two settings have no default and must be set from outside, for example
+# make install TEST_BRANCH=feature/my-fix BASELINE_BRANCH=main:
 #
-# BASELINE_BRANCH is the branch whose images replace those that MONOREPO_BRANCH has not built: main,
-# or the tmp-lts/* branch a pull request targets. The core service images do not use it when
-# MONOREPO_BRANCH is main or a tmp-lts/* branch, which have every image.
-BASELINE_BRANCH ?= main
+# TEST_BRANCH is the monorepo branch to install. The checkout must be on it, or make stops.
+#
+# BASELINE_BRANCH is the branch whose images replace those that TEST_BRANCH has not built: main,
+# or the tmp-lts/* branch that TEST_BRANCH was cut from or a pull request targets. On main and on a
+# tmp-lts/* branch, set it to that branch itself.
 #
 # The image tag of a single service can be set from outside (make VAR=..., or the environment):
 #
@@ -130,7 +131,7 @@ BASELINE_BRANCH ?= main
 # else at TEST_BRANCH when that repository has the branch, else at main. An explicit branch must
 # exist, or make stops with an error.
 #
-# TEST_BRANCH defaults to MONOREPO_BRANCH. Besides config-server, it applies to the components below.
+# Besides config-server, TEST_BRANCH applies to the components below.
 #
 # The components below fall back to the version pinned in dependencies.mk, not to BASELINE_BRANCH.
 # Their ref is taken from TEST_BRANCH when it is not main and exists in the component's
@@ -144,7 +145,7 @@ BASELINE_BRANCH ?= main
 #
 # These refs are a branch or a tag, not a commit sha.
 #
-# Where each value comes from (set explicitly, MONOREPO_BRANCH, BASELINE_BRANCH, TEST_BRANCH, a pin,
+# Where each value comes from (set explicitly, TEST_BRANCH, BASELINE_BRANCH, a pin,
 # a former package or derived) is printed as a Markdown table by "make resolved-refs", which install
 # runs first. RESOLVED_REFS_FILE names a file to append the table to, for example
 # $GITHUB_STEP_SUMMARY.
