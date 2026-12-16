@@ -130,17 +130,16 @@ BASELINE_BRANCH ?= main
 # else at TEST_BRANCH when that repository has the branch, else at main. An explicit branch must
 # exist, or make stops with an error.
 #
-# TEST_BRANCH has no default. Besides config-server, it applies to the components below.
+# TEST_BRANCH defaults to MONOREPO_BRANCH. Besides config-server, it applies to the components below.
 #
 # The components below fall back to the version pinned in dependencies.mk, not to BASELINE_BRANCH.
-# Their ref is taken from TEST_BRANCH when it is set, differs from BASELINE_BRANCH and exists in the
-# component's repository (not for maas), and an explicit value wins over both. See "DEPENDENCY REFS"
-# in the main Makefile.
+# Their ref is taken from TEST_BRANCH when it is not main and exists in the component's
+# repository, and an explicit value wins over both. See "BRANCH AND IMAGE TAG RESOLUTION" in the
+# main Makefile.
 #
 #   Component           Ref variable                    Image tag variable
 #   dbaas-aggregator    DBAAS_REPO_BRANCH               DBAAS_TAG
 #   istio               ISTIO_REPO_BRANCH               -
-#   core-mesh-config    CORE_MESH_CONFIG_REPO_BRANCH    -
 #   maas                MAAS_BRANCH                     TAG, derived in the maas makefile
 #
 # These refs are a branch or a tag, not a commit sha.

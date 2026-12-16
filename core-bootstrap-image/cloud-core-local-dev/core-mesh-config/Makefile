@@ -6,8 +6,8 @@
 CONFIG_FILE ?= local.mk
 include $(CONFIG_FILE)
 
-# Repository directory
-REPOS_DIR ?= ./.tmp
+# The qubership-core-mesh-config chart in the monorepo checkout
+MESH_CHART_DIR ?= $(abspath $(CURDIR)/../../../qubership-core-mesh-config/helm-templates/qubership-core-mesh-config)
 
 # Define colors for output
 YELLOW := \033[1;33m
@@ -18,7 +18,6 @@ CYAN := \033[0;36m
 NC := \033[0m
 
 .PHONY: help \
-	setup-repo \
 	enable install-chart join-mesh disable \
 	label-namespaces unlabel-namespaces
 
@@ -31,7 +30,6 @@ help:
 	@echo "  enable                   - install-chart, then join-mesh"
 	@echo "    install-chart          - Clone repo, install Helm chart (namespaces stay out of the mesh)"
 	@echo "    join-mesh              - Label namespaces, restart core-operator, run smoke test (Istio only)"
-	@echo "    setup-repo             - Clone/update qubership-core-mesh-config repository"
 	@echo "    label-namespaces       - Apply Istio ambient/waypoint labels to MESH_NAMESPACES (no Helm)"
 	@echo "  disable                  - Uninstall Helm chart, remove labels, restore gateway selectors"
 	@echo "    unlabel-namespaces     - Remove Istio labels and restore gateway selectors (no Helm)"
@@ -40,8 +38,7 @@ help:
 	@echo "  MESH_NAMESPACES          - Comma-separated namespaces to enable mesh on (required)"
 	@echo "  ISTIO_NAMESPACE          - Istio control-plane namespace (default: istio-system)"
 	@echo "  CONFIG_FILE              - Configuration file to use (default: local.mk)"
-	@echo "  CORE_MESH_CONFIG_REPO_URL    - Git URL for qubership-core-mesh-config"
-	@echo "  CORE_MESH_CONFIG_REPO_BRANCH - Branch to use (default: main)"
+	@echo "  MESH_CHART_DIR           - qubership-core-mesh-config chart (default: the monorepo checkout)"
 	@echo "  MESH_HELM_RELEASE_NAME   - Helm release name (default: core-istio-mesh)"
 	@echo "  MESH_HELM_EXTRA_ARGS     - Extra helm args for mesh chart"
 	@echo "  RUN_SMOKE_TEST           - Run smoke test after enable (default: true)"
@@ -71,8 +68,8 @@ endef
 define install_mesh_helm
 	echo "$(CYAN)--- Installing $(MESH_HELM_RELEASE_NAME) Helm package in $(1)$(NC)"; \
 	echo "MESH_HELM_EXTRA_ARGS: $(MESH_HELM_EXTRA_ARGS)"; \
-	helm upgrade --install $(MESH_HELM_RELEASE_NAME) $(REPOS_DIR)/qubership-core-mesh-config/ \
-		-f $(REPOS_DIR)/qubership-core-mesh-config/resource-profiles/dev.yaml \
+	helm upgrade --install $(MESH_HELM_RELEASE_NAME) '$(MESH_CHART_DIR)' \
+		-f '$(MESH_CHART_DIR)/resource-profiles/dev.yaml' \
 		--namespace "$(1)" \
 		--set SERVICE_MESH_TYPE=$(SERVICE_MESH_TYPE) \
 		--set WAYPOINT_CPU_REQUEST=100m \
@@ -107,24 +104,6 @@ endef
 # TARGETS
 # =============================================================================
 
-setup-repo:
-	@echo "$(YELLOW)--- Setting up qubership-core-mesh-config repository...$(NC)"
-	@mkdir -p $(REPOS_DIR)
-	@if [ -d "$(REPOS_DIR)/qubership-core-mesh-config/.git" ]; then \
-		echo "$(CYAN)--- Updating qubership-core-mesh-config to ref: $(CORE_MESH_CONFIG_REPO_BRANCH)...$(NC)"; \
-		(cd $(REPOS_DIR)/qubership-core-mesh-config && \
-			git fetch --depth 1 origin $(CORE_MESH_CONFIG_REPO_BRANCH) && \
-			git checkout -f FETCH_HEAD); \
-	elif [ ! -e "$(REPOS_DIR)/qubership-core-mesh-config" ]; then \
-		echo "$(CYAN)--- Cloning qubership-core-mesh-config (ref: $(CORE_MESH_CONFIG_REPO_BRANCH))...$(NC)"; \
-		git clone --depth 1 -b $(CORE_MESH_CONFIG_REPO_BRANCH) $(CORE_MESH_CONFIG_REPO_URL) $(REPOS_DIR)/qubership-core-mesh-config; \
-	else \
-		echo "$(RED)Error: $(REPOS_DIR)/qubership-core-mesh-config exists but is not a git repository$(NC)"; \
-		echo "$(CYAN)Please remove it and retry: rm -rf $(REPOS_DIR)/qubership-core-mesh-config$(NC)"; \
-		exit 1; \
-	fi
-	@echo ""
-
 label-namespaces:
 	@if [ -z "$(MESH_NAMESPACES)" ]; then \
 		echo "$(YELLOW)--- Skipping labeling (MESH_NAMESPACES is empty)...$(NC)"; \
@@ -157,7 +136,7 @@ unlabel-namespaces:
 
 enable: install-chart join-mesh
 
-install-chart: setup-repo
+install-chart:
 	@set -e; \
 	if [ -z "$(MESH_NAMESPACES)" ]; then \
 		echo "$(YELLOW)--- Skipping chart installation (MESH_NAMESPACES is empty)...$(NC)"; \
