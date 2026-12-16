@@ -6,7 +6,10 @@
       "context": "control-plane",
       "file": "control-plane/Dockerfile",
       "changeset": [
-        ""
+        "control-plane/control-plane/",
+        "control-plane/.docker/",
+        "control-plane/Dockerfile",
+        "control-plane/.dockerignore"
       ]
     },
     {
@@ -14,7 +17,7 @@
       "context": "control-plane",
       "file": "control-plane/control-plane-test-service/Dockerfile",
       "changeset": [
-        ""
+        "control-plane/control-plane-test-service/"
       ]
     },
     {
@@ -22,7 +25,7 @@
       "context": "core-bootstrap-image/core-bootstrap",
       "file": "core-bootstrap-image/core-bootstrap/Dockerfile",
       "changeset": [
-        ""
+        "core-bootstrap-image/core-bootstrap/"
       ]
     },
     {
@@ -30,7 +33,7 @@
       "context": "core-bootstrap-image/cr-synchronizer",
       "file": "core-bootstrap-image/cr-synchronizer/Dockerfile",
       "changeset": [
-        ""
+        "core-bootstrap-image/cr-synchronizer/"
       ]
     },
     {
@@ -38,7 +41,7 @@
       "context": "dbaas-agent",
       "file": "dbaas-agent/Dockerfile",
       "changeset": [
-        ""
+        "dbaas-agent/"
       ]
     },
     {
@@ -46,7 +49,7 @@
       "context": "facade-operator",
       "file": "facade-operator/Dockerfile",
       "changeset": [
-        ""
+        "facade-operator/"
       ]
     },
     {
@@ -54,7 +57,7 @@
       "context": "maas-agent",
       "file": "maas-agent/Dockerfile",
       "changeset": [
-        ""
+        "maas-agent/"
       ]
     },
     {
@@ -62,7 +65,7 @@
       "context": "paas-mediation",
       "file": "paas-mediation/Dockerfile",
       "changeset": [
-        ""
+        "paas-mediation/"
       ]
     },
     {
@@ -70,7 +73,7 @@
       "context": "site-management",
       "file": "site-management/Dockerfile",
       "changeset": [
-        ""
+        "site-management/"
       ]
     },
     {
@@ -78,7 +81,7 @@
       "context": "ingress-gateway",
       "file": "ingress-gateway/Dockerfile",
       "changeset": [
-        ""
+        "ingress-gateway/"
       ]
     }
   ]
