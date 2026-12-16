@@ -1,0 +1,27 @@
+name: Docker images for LTS branches
+
+# docker-buildx.yml builds only the components a push to a non-main branch changed, and a newer push cancels the
+# running build. On an LTS branch that would leave stale images in the baseline set, so every push runs
+# docker-images.yml manually on the branch, which builds the full set.
+# A push made with GITHUB_TOKEN starts no workflow, so a workflow that creates or updates an LTS branch that way must
+# run docker-images.yml itself.
+on:
+  push:
+    branches: ['tmp-lts/**']
+
+permissions: {}
+
+jobs:
+  full-build:
+    # Deleting a branch is a push too, and there is nothing left to build.
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Run docker-images.yml on the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: gh workflow run docker-images.yml --ref "$BRANCH"
