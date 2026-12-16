@@ -1,8 +1,8 @@
 # Dependency versions for cloud-core-local-dev.
 #
 # Each variable pins the ref of a platform-level dependency (as opposed to the core services
-# themselves, see local.mk) that this bootstrap line is designed to work with. An lts/* branch of
-# core-bootstrap should pin these to whatever it shipped with, instead of tracking each
+# themselves, see local.mk) that this installer line is designed to work with. A tmp-lts/* branch of
+# the monorepo should pin these to whatever it shipped with, instead of tracking each
 # dependency's main.
 #
 # A ref is resolved in this order, see "BRANCH AND IMAGE TAG RESOLUTION" in the Makefile:
@@ -10,7 +10,7 @@
 #   2. TEST_BRANCH (by default the branch of the monorepo checkout), if it is not main and the
 #      dependency's repository has a branch of that name;
 #   3. the pin below.
-# The pin, not BASELINE_BRANCH, is the fallback: these repositories have no lts/* branches.
+# The pin, not BASELINE_BRANCH, is the fallback: these repositories have no tmp-lts/* branches.
 #
 # A pin and an explicit value are a branch or a tag, not a commit sha. TEST_BRANCH is a branch only.
 #
