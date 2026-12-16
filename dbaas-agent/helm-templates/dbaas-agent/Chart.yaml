@@ -5,3 +5,7 @@ name: dbaas-agent
 # The effective version will be computed during Helm generation
 version: 0.0.1
 
+dependencies:
+  - name: coretpl
+    version: "0.2.6"
+    repository: "https://netcracker.github.io/qubership-core-bootstrap/"
