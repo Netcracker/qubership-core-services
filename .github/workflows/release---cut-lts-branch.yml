@@ -1,0 +1,75 @@
+name: '[Release] Cut LTS branch'
+
+run-name: 'Cut the LTS branch of ${{ inputs.tag }}'
+
+# Cuts the support branch of a release line, tmp-lts/<X.Y>.x, at a release tag vX.Y.Z of the
+# monorepo. The branch points at the tagged commit; nothing is committed to it.
+#
+# A push made with the token of a workflow starts no other workflow, so docker-images-lts.yml does
+# not run for the new branch. This workflow starts docker-images.yml on it instead, which builds the
+# full image set under the tag tmp-lts_<X.Y>.x, the baseline of the line.
+#
+# The tmp-lts/ prefix is temporary: the old repositories still own the lts/* names.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag vX.Y.Z to cut the line from, for example v26.3.0. The branch is tmp-lts/<X.Y>.x.'
+        required: true
+        type: string
+
+permissions:
+  contents: write # creates the branch
+  actions: write # starts the image build on the new branch
+
+concurrency:
+  group: release-cut-lts-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Validate the input
+        run: |
+          if ! [[ "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag. Write it as vX.Y.Z, for example v26.3.0."
+            exit 1
+          fi
+          echo "BRANCH=tmp-lts/${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.x" >> "$GITHUB_ENV"
+
+      - name: Create the branch at the tag
+        run: |
+          if ! sha="$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null)"; then
+            echo "::error::The tag $TAG does not exist."
+            exit 1
+          fi
+          if gh api "repos/$GH_REPO/git/ref/heads/$BRANCH" > /dev/null 2>&1; then
+            echo "::error::The branch $BRANCH already exists."
+            exit 1
+          fi
+          gh api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/heads/$BRANCH" -f "sha=$sha" > /dev/null
+          echo "SHA=$sha" >> "$GITHUB_ENV"
+
+      - name: Start the image build on the new branch
+        run: gh workflow run docker-images.yml --ref "$BRANCH"
+
+      - name: Summarize
+        run: |
+          {
+            echo "## Cut \`$BRANCH\`"
+            echo ""
+            echo "- Branch: \`$BRANCH\` at \`$TAG\` (\`$SHA\`)"
+            echo "- The image build of the branch has been started: the full set is published as \`$(echo "$BRANCH" | tr '/' '_')\`"
+            echo ""
+            echo "Still to do:"
+            echo ""
+            echo "1. Wait for docker-images.yml on \`$BRANCH\` to finish."
+            echo "2. Run \`make resolved-refs MONOREPO_BRANCH=$BRANCH\`: every image has to be \`found\`."
+          } >> "$GITHUB_STEP_SUMMARY"

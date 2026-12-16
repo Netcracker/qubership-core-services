@@ -100,9 +100,9 @@ endif
 #
 # The core services live in the monorepo this installer is part of: their charts are taken from
 # its checkout, MONOREPO_ROOT, and their images are built by the monorepo's docker-images.yml under
-# a tag named after the branch, with / replaced by _ and in lower case. main and every tmp-lts/*
-# branch have the full set of images under their tag, the baseline. A pull request has only the
-# images of the services it changes, under the tag of its head branch.
+# a tag named after the branch, with / replaced by _, and in lower case for a pull request. main
+# and every tmp-lts/* branch have the full set of images under their tag, the baseline. A pull
+# request has only the images of the services it changes, under the tag of its head branch.
 #
 # The image tag of each service built in the monorepo is the first of:
 #   1. <SERVICE>_TAG, when set from outside (make VAR=... or the environment);
@@ -1215,7 +1215,7 @@ include utils/early-mesh.mk
 #   $(2) Remote repository URL.
 #   $(3) Optional ref: a branch, tag or commit sha. Used when non-empty and it resolves on
 #        remote; otherwise falls back to $(4).
-#   $(4) Baseline branch (main, or a release line such as lts/26.3): cloned when present on
+#   $(4) Baseline branch (main, or a release line such as tmp-lts/26.3.x): cloned when present on
 #        remote and $(3) does not resolve; otherwise falls back to the remote default. Defaults to
 #        main when left empty, so existing callers that only pass $(1)-$(3) keep working.
 #   $(5) Optional: when non-empty, $(3) is looked up as a branch only; a tag or a commit sha of
