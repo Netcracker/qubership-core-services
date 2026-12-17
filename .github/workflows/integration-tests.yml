@@ -8,14 +8,6 @@ run-name: >-
   [${{ github.head_ref || github.ref_name }} over ${{ inputs.baseline-branch || github.base_ref }}]
 
 on:
-  # shortcut: runs on every pull request that changes the tests themselves, to try them on CI before
-  # the workflow is on main; replace with the pull request run of stage 5, which waits for the images
-  pull_request:
-    branches: [main]
-    paths:
-      - .github/workflows/integration-tests.yml
-      - .github/actions/**
-      - test-apps/**
   workflow_call:
     inputs:
       baseline-branch:
