@@ -53,7 +53,7 @@ runs:
         CLUSTER: ${{ inputs.cluster }}
       run: |
         set -e
-        suite=maas-failover-resilience
+        suite=test-apps/maas-failover-resilience
         images=""
         if [[ ",$APPS," == *",spring,"* ]]; then
           mvn -B -f $suite/test-apps-java/pom.xml package -DskipTests
