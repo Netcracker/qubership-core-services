@@ -37,22 +37,6 @@
       ]
     },
     {
-      "name": "tmp-qubership-mini-core-core-legacy-api",
-      "context": "core-legacy-api/core-legacy-api",
-      "file": "core-legacy-api/core-legacy-api/Dockerfile",
-      "changeset": [
-        "core-legacy-api/core-legacy-api/"
-      ]
-    },
-    {
-      "name": "tmp-qubership-core-core-operator",
-      "context": "core-operator",
-      "file": "core-operator/Dockerfile",
-      "changeset": [
-        "core-operator/"
-      ]
-    },
-    {
       "name": "tmp-qubership-core-dbaas-agent",
       "context": "dbaas-agent",
       "file": "dbaas-agent/Dockerfile",
