@@ -774,3 +774,5 @@ http://<public-gateway-url>/api/<version>/site-management/search?host={host}
 
 # Database Schema
 ![dbSchema](img/dbSchema.JPG)
+
+<!-- Stage 5 check: a pull request into tmp-lts/0.2.x that changes only site-management. Not for merge. -->
