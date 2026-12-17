@@ -7,14 +7,22 @@
   "definitions": {
     "integerOrString": {
       "anyOf": [
-        { "type": "integer" },
-        { "type": "string" }
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
       ]
     },
     "booleanOrString": {
       "anyOf": [
-        { "type": "boolean" },
-        { "type": "string" }
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
       ]
     }
   },
@@ -35,60 +43,41 @@
       "default": "public-gateway",
       "internal": true
     },
-    "PUBLIC_FB_SERVICE_NAME": {
-      "$id": "#/properties/PUBLIC_FB_SERVICE_NAME",
+    "INTERNAL_FALLBACK_GATEWAY_NAME": {
+      "$id": "#/properties/INTERNAL_FALLBACK_GATEWAY_NAME",
       "type": "string",
-      "title": "The PUBLIC_FB_SERVICE_NAME schema",
-      "description": "Name of the public fallback service.",
-      "default": "public-fallback-service",
+      "title": "The INTERNAL_FALLBACK_GATEWAY_NAME schema",
+      "description": "Name of the internal fallback Istio gateway (non-blue-green deployments).",
+      "default": "internal-fallback-gateway",
       "internal": true
     },
-    "PRIVATE_FB_SERVICE_NAME": {
-      "$id": "#/properties/PRIVATE_FB_SERVICE_NAME",
+    "PUBLIC_SERVICE_NAME": {
+      "$id": "#/properties/PUBLIC_SERVICE_NAME",
       "type": "string",
-      "title": "The PRIVATE_FB_SERVICE_NAME schema",
-      "description": "Name of the private fallback service.",
-      "default": "private-fallback-service",
+      "title": "The PUBLIC_SERVICE_NAME schema",
+      "description": "Public frontend gateway service name.",
       "internal": true
     },
-    "INTERNAL_FB_SERVICE_NAME": {
-      "$id": "#/properties/INTERNAL_FB_SERVICE_NAME",
+    "PRIVATE_SERVICE_NAME": {
+      "$id": "#/properties/PRIVATE_SERVICE_NAME",
       "type": "string",
-      "title": "The INTERNAL_FB_SERVICE_NAME schema",
-      "description": "Name of the internal fallback service.",
-      "default": "internal-fallback-service",
+      "title": "The PRIVATE_SERVICE_NAME schema",
+      "description": "Private frontend gateway service name.",
       "internal": true
     },
     "INTERNAL_SERVICE_NAME": {
       "$id": "#/properties/INTERNAL_SERVICE_NAME",
       "type": "string",
       "title": "The INTERNAL_SERVICE_NAME schema",
-      "description": "Kubernetes service name for the internal gateway.",
-      "default": "internal-gateway-service",
+      "description": "Internal gateway service name.",
       "internal": true
     },
-    "PUBLIC_SERVICE": {
-      "$id": "#/properties/PUBLIC_SERVICE",
+    "INTERNAL_FALLBACK_SERVICE_NAME": {
+      "$id": "#/properties/INTERNAL_FALLBACK_SERVICE_NAME",
       "type": "string",
-      "title": "The PUBLIC_SERVICE schema",
-      "description": "Public frontend gateway identifier.",
-      "default": "public-frontend-gateway",
-      "internal": true
-    },
-    "PRIVATE_SERVICE": {
-      "$id": "#/properties/PRIVATE_SERVICE",
-      "type": "string",
-      "title": "The PRIVATE_SERVICE schema",
-      "description": "Private frontend gateway identifier.",
-      "default": "private-frontend-gateway",
-      "internal": true
-    },
-    "INTERNAL_SERVICE": {
-      "$id": "#/properties/INTERNAL_SERVICE",
-      "type": "string",
-      "title": "The INTERNAL_SERVICE schema",
-      "description": "Internal gateway identifier.",
-      "default": "internal-gateway",
+      "title": "The INTERNAL_FALLBACK_SERVICE_NAME schema",
+      "description": "Kubernetes service name for the internal fallback gateway.",
+      "default": "internal-fallback-gateway-istio",
       "internal": true
     },
     "PRIVATE_GW_ROUTE_NAME": {
@@ -123,14 +112,6 @@
       "default": "egress-gateway",
       "internal": true
     },
-    "EGRESS_FB_SERVICE_NAME": {
-      "$id": "#/properties/EGRESS_FB_SERVICE_NAME",
-      "type": "string",
-      "title": "The EGRESS_FB_SERVICE_NAME schema",
-      "description": "Egress fallback service name.",
-      "default": "egress-fallback-service",
-      "internal": true
-    },
     "EGRESS_GATEWAY_SERVICE_NAME": {
       "$id": "#/properties/EGRESS_GATEWAY_SERVICE_NAME",
       "type": "string",
@@ -159,7 +140,7 @@
       "$id": "#/properties/APPLICATION_NAME",
       "type": "string",
       "title": "The APPLICATION_NAME schema",
-      "description": "Contract parameter – application name.",
+      "description": "Contract parameter \u2013 application name.",
       "default": "Cloud-Core",
       "internal": true
     },
@@ -168,17 +149,54 @@
       "type": "string",
       "title": "The SERVICE_NAME schema",
       "description": "Name of a service.",
-      "default": "qubership-core-mesh",
       "internal": true
+    },
+    "NAMESPACE": {
+      "$id": "#/properties/NAMESPACE",
+      "type": "string",
+      "title": "The NAMESPACE schema",
+      "description": "The namespace it is going to be deployed.",
+      "internal": true
+    },
+    "DEPLOYMENT_SESSION_ID": {
+      "$id": "#/properties/DEPLOYMENT_SESSION_ID",
+      "description": "Unique identifier of deployment session used to track e2e deploy activity",
+      "examples": [
+        "516736bf-d4b7-4900-beab-9599573ac8a8"
+      ],
+      "internal": true,
+      "title": "The DEPLOYMENT_SESSION_ID schema",
+      "type": "string"
     },
     "SERVICE_MESH_TYPE": {
       "$id": "#/properties/SERVICE_MESH_TYPE",
       "type": "string",
       "title": "The SERVICE_MESH_TYPE schema",
       "description": "Service mesh type. Use `Core` for Cloud Core Mesh or `Istio` for Istio Ambient Mesh.",
-      "enum": ["Istio", "Core"],
+      "enum": [
+        "Istio",
+        "Core"
+      ],
       "default": "Core",
       "internal": true
+    },
+    "BASELINE_ORIGIN": {
+      "$id": "#/properties/BASELINE_ORIGIN",
+      "type": "string",
+      "title": "The BASELINE_ORIGIN schema",
+      "description": "Baseline Blue-Green Origin namespace name",
+      "examples": [
+        "baseline-origin"
+      ]
+    },
+    "BASELINE_CONTROLLER": {
+      "$id": "#/properties/BASELINE_CONTROLLER",
+      "type": "string",
+      "title": "The BASELINE_CONTROLLER schema",
+      "description": "Baseline Blue-Green Controller namespace name",
+      "examples": [
+        "baseline-controller"
+      ]
     },
     "WAYPOINT_MEMORY_LIMIT": {
       "$id": "#/properties/WAYPOINT_MEMORY_LIMIT",
@@ -209,7 +227,9 @@
       "$ref": "#/definitions/booleanOrString",
       "default": false,
       "description": "Is an egress-gateway needed to be created?",
-      "examples": [false],
+      "examples": [
+        false
+      ],
       "internal": true,
       "title": "The SKIP_EGRESS_GATEWAY_CREATION schema"
     },
@@ -218,15 +238,25 @@
       "type": "string",
       "title": "The CLOUD_TOPOLOGY_KEY schema",
       "description": "Affinity key.",
-      "default": "kubernetes.io/hostname",
-      "examples": ["kubernetes.io/hostname"]
+      "examples": [
+        "kubernetes.io/hostname"
+      ]
+    },
+    "CLOUD_TOPOLOGIES": {
+      "$id": "#/properties/CLOUD_TOPOLOGIES",
+      "type": "array",
+      "title": "Topologies settings for topologySpreadConstraints",
+      "description": "Array of topologies settings for topologySpreadConstraints. Each array item must contain at least 'topologyKey' attribute. Other supported attributes are 'maxSkew' and 'whenUnsatisfiable' - optional.",
+      "default": "- topologyKey: kubernetes.io/hostname",
+      "internal": true,
+      "examples": [
+        "- topologyKey: kubernetes.io/hostname"
+      ]
     },
     "PRIVATE_GW_MEMORY_LIMIT": {
       "$id": "#/properties/PRIVATE_GW_MEMORY_LIMIT",
       "type": "string",
       "title": "The PRIVATE_GW_MEMORY_LIMIT schema",
-      "description": "Memory limit for private gateway.",
-      "default": "125Mi",
       "internal": true,
       "envSpecific": true
     },
@@ -234,8 +264,6 @@
       "$id": "#/properties/PUBLIC_GW_MEMORY_LIMIT",
       "type": "string",
       "title": "The PUBLIC_GW_MEMORY_LIMIT schema",
-      "description": "Memory limit for public gateway.",
-      "default": "125Mi",
       "internal": true,
       "envSpecific": true
     },
@@ -243,8 +271,6 @@
       "$id": "#/properties/EGRESS_GW_MEMORY_LIMIT",
       "type": "string",
       "title": "The EGRESS_GW_MEMORY_LIMIT schema",
-      "description": "Memory limit for egress gateway.",
-      "default": "64Mi",
       "internal": true,
       "envSpecific": true
     },
@@ -252,8 +278,6 @@
       "$id": "#/properties/PRIVATE_GW_CPU_LIMIT",
       "$ref": "#/definitions/integerOrString",
       "title": "The PRIVATE_GW_CPU_LIMIT schema",
-      "description": "CPU limit for private gateway.",
-      "default": "250m",
       "internal": true,
       "envSpecific": true
     },
@@ -261,8 +285,6 @@
       "$id": "#/properties/PUBLIC_GW_CPU_LIMIT",
       "$ref": "#/definitions/integerOrString",
       "title": "The PUBLIC_GW_CPU_LIMIT schema",
-      "description": "CPU limit for public gateway.",
-      "default": "250m",
       "internal": true,
       "envSpecific": true
     },
@@ -270,8 +292,20 @@
       "$id": "#/properties/EGRESS_GW_CPU_LIMIT",
       "$ref": "#/definitions/integerOrString",
       "title": "The EGRESS_GW_CPU_LIMIT schema",
-      "description": "CPU limit for egress gateway.",
-      "default": "100m",
+      "internal": true,
+      "envSpecific": true
+    },
+    "INTERNAL_FALLBACK_GW_MEMORY_LIMIT": {
+      "$id": "#/properties/INTERNAL_FALLBACK_GW_MEMORY_LIMIT",
+      "type": "string",
+      "title": "The INTERNAL_FALLBACK_GW_MEMORY_LIMIT schema",
+      "internal": true,
+      "envSpecific": true
+    },
+    "INTERNAL_FALLBACK_GW_CPU_LIMIT": {
+      "$id": "#/properties/INTERNAL_FALLBACK_GW_CPU_LIMIT",
+      "$ref": "#/definitions/integerOrString",
+      "title": "The INTERNAL_FALLBACK_GW_CPU_LIMIT schema",
       "internal": true,
       "envSpecific": true
     },
@@ -279,16 +313,12 @@
       "$id": "#/properties/CPU_REQUEST",
       "$ref": "#/definitions/integerOrString",
       "title": "The CPU_REQUEST schema",
-      "description": "CPU request for gateway containers.",
-      "default": "100m",
       "internal": true,
       "envSpecific": true
     },
     "REPLICAS": {
       "$id": "#/properties/REPLICAS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Number of gateway replicas.",
-      "default": 1,
       "envSpecific": true,
       "internal": true,
       "title": "The REPLICAS schema"
@@ -296,8 +326,7 @@
     "HPA_ENABLED": {
       "$id": "#/properties/HPA_ENABLED",
       "$ref": "#/definitions/booleanOrString",
-      "description": "Defines whether horizontal autoscaling is enabled.",
-      "default": false,
+      "description": "Defines whether horizontal autoscaling enabled for microservice",
       "envSpecific": true,
       "internal": true,
       "title": "The HPA_ENABLED scheme"
@@ -305,78 +334,84 @@
     "HPA_AVG_CPU_UTILIZATION_TARGET_PERCENT": {
       "$id": "#/properties/HPA_AVG_CPU_UTILIZATION_TARGET_PERCENT",
       "$ref": "#/definitions/integerOrString",
-      "description": "Target average CPU utilization for horizontal pod autoscaling.",
-      "default": 75,
+      "description": "Target average CPU utilization for horizontal pod autoscaling",
       "envSpecific": true,
-      "examples": [75],
+      "examples": [
+        75
+      ],
       "internal": true,
       "title": "The HPA_AVG_CPU_UTILIZATION_TARGET_PERCENT scheme"
     },
     "HPA_SCALING_UP_STABILIZATION_WINDOW_SECONDS": {
       "$id": "#/properties/HPA_SCALING_UP_STABILIZATION_WINDOW_SECONDS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleUp.stabilizationWindowSeconds property in HPA resource.",
-      "default": 60,
+      "description": "Defines behavior.scaleUp.stabilizationWindowSeconds property in HPA resource",
       "envSpecific": true,
-      "examples": [60],
+      "examples": [
+        60
+      ],
       "internal": true,
       "title": "The HPA_SCALING_UP_STABILIZATION_WINDOW_SECONDS scheme"
     },
     "HPA_SCALING_UP_PODS_PERIOD_SECONDS": {
       "$id": "#/properties/HPA_SCALING_UP_PODS_PERIOD_SECONDS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleUp.policies[].periodSeconds property for Pods type.",
-      "default": 60,
+      "description": "Defines behavior.scaleUp.policies[].periodSeconds property in HPA resource for Pods type",
       "envSpecific": true,
-      "examples": [60],
+      "examples": [
+        60
+      ],
       "internal": true,
       "title": "The HPA_SCALING_UP_PODS_PERIOD_SECONDS scheme"
     },
     "HPA_SCALING_UP_PODS_VALUE": {
       "$id": "#/properties/HPA_SCALING_UP_PODS_VALUE",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleUp.policies[].value property for Pods type.",
-      "default": 1,
+      "description": "Defines behavior.scaleUp.policies[].value property in HPA resource for Pods type",
       "envSpecific": true,
-      "examples": [1],
+      "examples": [
+        1
+      ],
       "internal": true,
       "title": "The HPA_SCALING_UP_PODS_VALUE scheme"
     },
     "HPA_SCALING_DOWN_STABILIZATION_WINDOW_SECONDS": {
       "$id": "#/properties/HPA_SCALING_DOWN_STABILIZATION_WINDOW_SECONDS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleDown.stabilizationWindowSeconds property in HPA resource.",
-      "default": 300,
+      "description": "Defines behavior.scaleDown.stabilizationWindowSeconds property in HPA resource",
       "envSpecific": true,
-      "examples": [300],
+      "examples": [
+        300
+      ],
       "internal": true,
       "title": "The HPA_SCALING_DOWN_STABILIZATION_WINDOW_SECONDS scheme"
     },
     "HPA_SCALING_DOWN_PODS_PERIOD_SECONDS": {
       "$id": "#/properties/HPA_SCALING_DOWN_PODS_PERIOD_SECONDS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleDown.policies[].periodSeconds property for Pods type.",
-      "default": 60,
+      "description": "Defines behavior.scaleDown.policies[].periodSeconds property in HPA resource for Pods type",
       "envSpecific": true,
-      "examples": [60],
+      "examples": [
+        60
+      ],
       "internal": true,
       "title": "The HPA_SCALING_DOWN_PODS_PERIOD_SECONDS scheme"
     },
     "HPA_SCALING_DOWN_PODS_VALUE": {
       "$id": "#/properties/HPA_SCALING_DOWN_PODS_VALUE",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleDown.policies[].value property for Pods type.",
-      "default": 1,
+      "description": "Defines behavior.scaleDown.policies[].value property in HPA resource for Pods type",
       "envSpecific": true,
-      "examples": [1],
+      "examples": [
+        1
+      ],
       "internal": true,
       "title": "The HPA_SCALING_DOWN_PODS_VALUE scheme"
     },
     "HPA_MIN_REPLICAS": {
       "$id": "#/properties/HPA_MIN_REPLICAS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Lower limit for the number of replicas to which the autoscaler can scale down.",
-      "default": 1,
+      "description": "Defines the lower limit for the number of replicas to which the autoscaler can scale down",
       "envSpecific": true,
       "internal": true,
       "title": "The HPA_MIN_REPLICAS scheme"
@@ -384,30 +419,39 @@
     "HPA_MAX_REPLICAS": {
       "$id": "#/properties/HPA_MAX_REPLICAS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Upper limit for the number of replicas to which the autoscaler can scale up.",
-      "default": 5,
+      "description": "Defines the upper limit for the number of replicas to which the autoscaler can scale up. It cannot be less that HPA_MIN_REPLICAS.",
       "envSpecific": true,
       "internal": true,
       "title": "The HPA_MAX_REPLICAS scheme"
     },
     "HPA_SCALING_UP_SELECT_POLICY": {
       "$id": "#/properties/HPA_SCALING_UP_SELECT_POLICY",
-      "description": "Defines behavior.scaleUp.selectPolicy property in HPA resource.",
-      "enum": ["Min", "Max", "Disabled"],
-      "default": "Max",
+      "description": "Defines behavior.scaleUp.selectPolicy property in HPA resource. Allowed values are: Min, Max, Disabled",
+      "enum": [
+        "Min",
+        "Max",
+        "Disabled"
+      ],
       "envSpecific": true,
-      "examples": ["Max"],
+      "examples": [
+        "Max"
+      ],
       "internal": true,
       "title": "The HPA_SCALING_UP_SELECT_POLICY scheme",
       "type": "string"
     },
     "HPA_SCALING_DOWN_SELECT_POLICY": {
       "$id": "#/properties/HPA_SCALING_DOWN_SELECT_POLICY",
-      "description": "Defines behavior.scaleDown.selectPolicy property in HPA resource.",
-      "enum": ["Min", "Max", "Disabled"],
-      "default": "Max",
+      "description": "Defines behavior.scaleDown.selectPolicy property in HPA resource. Allowed values are: Min, Max, Disabled",
+      "enum": [
+        "Min",
+        "Max",
+        "Disabled"
+      ],
       "envSpecific": true,
-      "examples": ["Max"],
+      "examples": [
+        "Max"
+      ],
       "internal": true,
       "title": "The HPA_SCALING_DOWN_SELECT_POLICY scheme",
       "type": "string"
@@ -415,22 +459,46 @@
     "HPA_SCALING_UP_PERCENT_PERIOD_SECONDS": {
       "$id": "#/properties/HPA_SCALING_UP_PERCENT_PERIOD_SECONDS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleUp.policies[].periodSeconds property for Percent type.",
-      "default": -1,
+      "description": "Defines behavior.scaleUp.policies[].periodSeconds property in HPA resource for Percent type",
       "envSpecific": true,
-      "examples": [60],
+      "examples": [
+        60
+      ],
       "internal": true,
       "title": "The HPA_SCALING_UP_PERCENT_PERIOD_SECONDS scheme"
+    },
+    "HPA_SCALING_UP_PERCENT_VALUE": {
+      "$id": "#/properties/HPA_SCALING_UP_PERCENT_VALUE",
+      "$ref": "#/definitions/integerOrString",
+      "description": "Defines behavior.scaleUp.policies[].value property in HPA resource for Percent type",
+      "envSpecific": true,
+      "examples": [
+        100
+      ],
+      "internal": true,
+      "title": "The HPA_SCALING_UP_PERCENT_VALUE scheme"
     },
     "HPA_SCALING_DOWN_PERCENT_PERIOD_SECONDS": {
       "$id": "#/properties/HPA_SCALING_DOWN_PERCENT_PERIOD_SECONDS",
       "$ref": "#/definitions/integerOrString",
-      "description": "Defines behavior.scaleDown.policies[].periodSeconds property for Percent type.",
-      "default": -1,
+      "description": "Defines behavior.scaleDown.policies[].periodSeconds property in HPA resource for Percent type",
       "envSpecific": true,
-      "examples": [60],
+      "examples": [
+        60
+      ],
       "internal": true,
       "title": "The HPA_SCALING_DOWN_PERCENT_PERIOD_SECONDS scheme"
+    },
+    "HPA_SCALING_DOWN_PERCENT_VALUE": {
+      "$id": "#/properties/HPA_SCALING_DOWN_PERCENT_VALUE",
+      "$ref": "#/definitions/integerOrString",
+      "description": "Defines behavior.scaleDown.policies[].value property in HPA resource for Percent type",
+      "envSpecific": true,
+      "examples": [
+        100
+      ],
+      "internal": true,
+      "title": "The HPA_SCALING_DOWN_PERCENT_VALUE scheme"
     },
     "MONITORING_ENABLED": {
       "$id": "#/properties/MONITORING_ENABLED",

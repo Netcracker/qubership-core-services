@@ -8,3 +8,5 @@ dependencies:
   - name: coretpl
     version: "0.2.6"
     repository: "https://netcracker.github.io/qubership-core-bootstrap/"
+
+
