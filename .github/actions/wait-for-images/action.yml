@@ -2,9 +2,9 @@ name: Wait for the image build of the checkout
 description: >
   Waits until the run of docker-images.yml for the commit of the checkout has finished, so that a
   test started right after a push installs the images of that push and not the ones published
-  before it. Fails when that build did not succeed. When no build starts for the commit within a few
-  minutes, for example on a branch with no pull request, it goes on and the bootstrap takes the
-  images it finds.
+  before it. Fails when that build did not succeed, and when no build starts for the commit within
+  10 minutes, for example on a branch with no pull request: the installer would then take older
+  images, and the run would pass without testing the commit.
 
 inputs:
   timeout-minutes:
@@ -29,15 +29,16 @@ runs:
         sha=$(git rev-parse HEAD)
         deadline=$((SECONDS + TIMEOUT_MINUTES * 60))
         # a pull request build starts a few seconds after the push, and the full build of a
-        # tmp-lts/* branch only after docker-images-lts.yml has started it
-        start_deadline=$((SECONDS + 180))
+        # tmp-lts/* branch only after docker-images-lts.yml has started it, which can take
+        # minutes when runners are busy
+        start_deadline=$((SECONDS + 600))
         while :; do
           run=$(gh api "repos/$GH_REPO/actions/workflows/docker-images.yml/runs?head_sha=$sha&per_page=1" \
             --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion) \(.html_url)"')
           if [ -z "$run" ]; then
             if [ "$SECONDS" -ge "$start_deadline" ]; then
-              echo "::notice::No image build for $sha; the bootstrap takes the images it finds under the branch and baseline tags."
-              exit 0
+              echo "::error::No run of docker-images.yml for $sha within 10 minutes, so the images of this commit are missing. Open a pull request for the branch, or wait for the build of the commit, and run the tests again."
+              exit 1
             fi
           else
             read -r status conclusion url <<< "$run"
