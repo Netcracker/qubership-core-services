@@ -11,7 +11,7 @@ import (
 	"github.com/netcracker/qubership-core-control-plane/control-plane/v2/util"
 	"net/http"
 
-	"github.com/gofiber/fiber/v2"
+	"github.com/gofiber/fiber/v3"
 )
 
 var (
