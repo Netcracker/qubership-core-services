@@ -37,6 +37,8 @@ on:
 
 permissions:
   contents: read
+  actions: read # the wait for the image build reads the runs of docker-images.yml
+  pull-requests: read # and the pull requests of the branch
 
 env:
   LOGS_FOR: name=control-plane,name=core-legacy-api,name=site-management,name=dbaas-agent,name=dbaas-operator

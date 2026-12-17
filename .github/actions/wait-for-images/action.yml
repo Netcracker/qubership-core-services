@@ -1,0 +1,84 @@
+name: Wait for the image build of the checkout
+description: >
+  Waits until the run of docker-images.yml for the commit of the checkout has finished, so that a
+  test started right after a push installs the images of that push and not the ones published
+  before it. Fails when the commit gets no build: at once on a branch other than main and tmp-lts/*
+  that has no open pull request into one of them, and after 10 minutes when a build was due but
+  did not start. Fails too when the build did not succeed. Without the build the installer would
+  take older images, and the run would pass without testing the commit.
+
+inputs:
+  branch:
+    description: Monorepo branch under test, the branch of the checkout
+    required: true
+  timeout-minutes:
+    description: How long to wait for the build to finish
+    required: false
+    default: '60'
+  github-token:
+    description: Token that can read the pull requests and workflow runs of the repository
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Wait for the image build
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        BRANCH: ${{ inputs.branch }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+      run: |
+        sha=$(git rev-parse HEAD)
+        # docker-images.yml builds a push to main, a tmp-lts/* branch through docker-images-lts.yml,
+        # and a pull request into main or tmp-lts/* unless renovate[bot] opened it
+        case "$BRANCH" in
+          main|tmp-lts/*) ;;
+          *)
+            read -r due renovate < <(gh api "repos/$GH_REPO/pulls?head=$OWNER:$BRANCH&state=open" --jq '
+              [.[] | select(.base.ref == "main" or (.base.ref | startswith("tmp-lts/")))] |
+              "\([.[] | select(.user.login != "renovate[bot]")] | length) \([.[] | select(.user.login == "renovate[bot]")] | length)"')
+            if [ "$due" = 0 ]; then
+              if [ "$renovate" != 0 ]; then
+                echo "::error::docker-images.yml does not build pull requests of renovate[bot], so $BRANCH gets no images."
+              else
+                echo "::error::$BRANCH has no open pull request into main or tmp-lts/*, so docker-images.yml builds no images for it. Open a pull request and run the tests again."
+              fi
+              exit 1
+            fi
+            ;;
+        esac
+        deadline=$((SECONDS + TIMEOUT_MINUTES * 60))
+        # a pull request build starts a few seconds after the push, and the full build of a
+        # tmp-lts/* branch only after docker-images-lts.yml has started it, which can take
+        # minutes when runners are busy
+        start_deadline=$((SECONDS + 600))
+        while :; do
+          run=$(gh api "repos/$GH_REPO/actions/workflows/docker-images.yml/runs?head_sha=$sha&per_page=1" \
+            --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion) \(.html_url)"')
+          if [ -z "$run" ]; then
+            if [ "$SECONDS" -ge "$start_deadline" ]; then
+              echo "::error::No run of docker-images.yml for $sha within 10 minutes, although one was due, so the images of this commit are missing. Check the runs of docker-images.yml and docker-images-lts.yml."
+              exit 1
+            fi
+          else
+            read -r status conclusion url <<< "$run"
+            if [ "$status" = completed ]; then
+              if [ "$conclusion" = success ]; then
+                echo "The image build of $sha has finished: $url"
+                exit 0
+              fi
+              echo "::error::The image build of $sha ended with '$conclusion', so the images of this commit are missing: $url"
+              exit 1
+            fi
+            echo "Waiting for the image build of $sha ($status): $url"
+          fi
+          if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "::error::The image build of $sha did not finish within $TIMEOUT_MINUTES minutes${url:+: $url}"
+            exit 1
+          fi
+          sleep 30
+        done

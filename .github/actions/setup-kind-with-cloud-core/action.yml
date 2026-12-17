@@ -52,6 +52,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Wait for the image build of the checkout
+      uses: ./.github/actions/wait-for-images
+      with:
+        branch: ${{ inputs.test-branch }}
+
     - name: Setup Kind cluster
       uses: ./.github/actions/setup-kind
 
