@@ -25,7 +25,7 @@ RUN --mount=type=secret,id=test_docker_config \
 FROM scratch AS artifact
 COPY --from=build /reports/ /test-results/
 
-FROM ghcr.io/netcracker/qubership-java-base:21-alpine-2.5.15@sha256:1686136b058ba54c38dfb9537eb0ac2d0d4ba8b29ccd96af5c25fa2c7c68d320 AS runtime
+FROM ghcr.io/netcracker/qubership-java-base:21-alpine-2.6.2@sha256:334560685e2423c2d95f04fe606154ba4a0dd6f039a17f2514d10e8c8db0e0bf AS runtime
 LABEL maintainer="qubership"
 COPY --from=build --chown=10001:0 /src/service/target/quarkus-app/ /app/
 EXPOSE 8080
