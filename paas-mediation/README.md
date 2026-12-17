@@ -85,3 +85,5 @@ Result: HTTPRoute is created; `streamIdleTimeout` stays as a useless annotation.
 Duration must include a unit (`s`, `m`, `h`, `ms`). `"668"` without a suffix is invalid. Do not use HTTPRoute `spec.timeouts.request` (kills streaming requests).
 
 
+
+<!-- Stage 5 check: a pull request that changes only paas-mediation. Not for merge. -->
