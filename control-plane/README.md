@@ -15,3 +15,5 @@ Cloud-Core Service Mesh docs: [Service Mesh Documentation](./docs/mesh/index.md)
 
 Istio Ambient Mesh docs: [Istio Documentation](./docs/istio/index.md)
 
+
+<!-- Stage 5 check: a pull request into tmp-lts/0.3.x that changes only control-plane. Not for merge. -->
