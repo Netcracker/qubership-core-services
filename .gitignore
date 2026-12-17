@@ -1,0 +1,4 @@
+# Written by the Cloud Core installer (core-bootstrap-image/cloud-core-local-dev) when it renders
+# the charts from this checkout
+**/helm-templates/*/charts/*.tgz
+**/helm-templates/*/Chart.lock

@@ -32,19 +32,21 @@ The script is distributed with prepared configurations:
 
 ### 2. Execute Installation Command
 
+Every command that resolves images needs `TEST_BRANCH`, the monorepo branch the checkout is on, and `BASELINE_BRANCH`, the branch it is based on: `main`, or the `tmp-lts/*` branch it was cut from. On `main` and on a `tmp-lts/*` branch, both are that branch.
+
 #### Local Installation (minikube/rancher desktop/...)
 ```bash
-make install CONFIG_FILE=local.mk
+make install CONFIG_FILE=local.mk TEST_BRANCH=feature/my-fix BASELINE_BRANCH=main
 ```
 or simply:
 ```bash
-make install
+make install TEST_BRANCH=feature/my-fix BASELINE_BRANCH=main
 ```
 (local.mk is applied by default)
 
 #### AWS Installation
 ```bash
-make install CONFIG_FILE=aws.mk
+make install CONFIG_FILE=aws.mk TEST_BRANCH=feature/my-fix BASELINE_BRANCH=main
 ```
 ## Usage
 
@@ -66,10 +68,10 @@ Run `make` without target to print list of all targets
 
 ```bash
 # Full installation
-make install CONFIG_FILE=local.mk
-make install
+make install CONFIG_FILE=local.mk TEST_BRANCH=feature/my-fix BASELINE_BRANCH=main
+make install TEST_BRANCH=main BASELINE_BRANCH=main
 
-make install CONFIG_FILE=aws.mk
+make install CONFIG_FILE=aws.mk TEST_BRANCH=tmp-lts/0.1.x BASELINE_BRANCH=tmp-lts/0.1.x
 
 # Uninstall everything
 make uninstall CONFIG_FILE=local.mk
@@ -171,6 +173,9 @@ The script uses a `.mk` configuration file to define all installation parameters
 | Parameter Name | Example Value | Description |
 |---|---|---|
 | **Installation Options (not propagetd to helm values)** |
+| `TEST_BRANCH` | `feature/my-fix` | Required. Monorepo branch to install: the checkout must be on it, or the install stops with `not on TEST_BRANCH`. A core service with no image of this branch in ghcr.io takes the image of `BASELINE_BRANCH`. config-server, DBaaS, MaaS and Istio are taken at a branch of this name when their repository has one and it is not `main`, otherwise at the pin in `dependencies.mk` (config-server at `main`) |
+| `BASELINE_BRANCH` | `main`/`tmp-lts/0.1.x` | Required. Branch whose images replace those that `TEST_BRANCH` has not built: `main`, or the `tmp-lts/*` branch that `TEST_BRANCH` was cut from or a pull request targets. On `main` and on a `tmp-lts/*` branch, that branch itself |
+| `MONOREPO_ROOT` | `../..` | Root of the monorepo checkout the core service and core-mesh-config charts are taken from |
 | `CREATE_NAMESPACE` | `true`/`false` | Automatically create namespaces if they don't exist |
 | `INSTALL_CRDS` | `true`/`false` | Install Custom Resource Definitions |
 | `INSTALL_METRICS_SERVER` | `true`/`false` | Install Kubernetes metrics server |
@@ -306,17 +311,11 @@ The installation script performs the following stages:
 - Validates namespace existence (if `CREATE_NAMESPACE=false`)
 
 ### Stage 2: Repository Setup
-- Clones required repositories:
+- Clones the repositories that are not part of the monorepo:
   - `qubership-monitoring-operator`
-  - `qubership-core-paas-mediation`
-  - `qubership-core-control-plane`
-  - `qubership-core-ingress-gateway`
-  - `qubership-core-site-management`
-  - `qubership-core-facade-operator`
-  - `qubership-core-dbaas-agent`
-  - `qubership-core-core-operator`
   - `qubership-core-config-server`
-  - `qubership-mini-core`
+  - `qubership-dbaas`
+- Takes the charts of the other core services from the monorepo checkout, `MONOREPO_ROOT`
 
 ### Stage 3: Values File Generation
 - Generates `core-values.yaml` from `core-values.envsubst` template

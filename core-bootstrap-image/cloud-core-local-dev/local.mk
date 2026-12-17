@@ -97,62 +97,62 @@ RABBIT_INSTANCES ?=
 # Core service sources
 # -----------------------------------------------------------------------------
 #
-# The branch and the image tag of a single service can be set from outside (make VAR=..., or the
-# environment) with the variables below. They have no defaults in this file: an unset branch is
-# resolved from TEST_BRANCH and BASELINE_BRANCH, and an unset tag follows the branch the service is
-# cloned at (latest for main, <branch>-snapshot for any other branch).
+# The core services are taken from the monorepo this installer is part of: their charts from its
+# checkout, and their images from ghcr.io under the tag of a monorepo branch, with / replaced by _
+# and in lower case. How each tag is chosen is described in "BRANCH AND IMAGE TAG RESOLUTION" in
+# the main Makefile.
 #
-#   Service             Branch variable           Image tag variable
-#   facade-operator     FACADE_OPERATOR_BRANCH    FACADE_OPERATOR_TAG
-#   ingress-gateway (*) INGRESS_GATEWAY_BRANCH    INGRESS_GATEWAY_TAG
-#   control-plane       CONTROL_PLANE_BRANCH      CONTROL_PLANE_TAG
-#   paas-mediation      PAAS_MEDIATION_BRANCH     PAAS_MEDIATION_TAG
-#   dbaas-agent         DBAAS_AGENT_BRANCH        DBAAS_AGENT_TAG
-#   maas-agent          MAAS_AGENT_BRANCH         MAAS_AGENT_TAG
-#   core-operator       CORE_OPERATOR_BRANCH      CORE_OPERATOR_TAG
-#   config-server       CONFIG_SERVER_BRANCH      CONFIG_SERVER_TAG
-#   core-legacy-api     CORE_LEGACY_API_BRANCH    CORE_LEGACY_API_TAG
-#   site-management     SITE_MANAGEMENT_BRANCH    SITE_MANAGEMENT_TAG
-#   core-bootstrap      CORE_BOOTSTRAP_BRANCH     CORE_BOOTSTRAP_TAG
-#   cr-synchronizer     CR_SYNCHRONIZER_BRANCH    CR_SYNCHRONIZER_TAG
+# Two settings have no default and must be set from outside, for example
+# make install TEST_BRANCH=feature/my-fix BASELINE_BRANCH=main:
 #
-# The last two are images built from the core-bootstrap repository: nothing is cloned for them, only
-# the image tag follows the branch.
+# TEST_BRANCH is the monorepo branch to install. The checkout must be on it, or make stops.
 #
-# (*) ingress-gateway is the exception to BASELINE_BRANCH: its repository has no branch for each
-# release line (no lts/*), so its baseline is always main, whatever BASELINE_BRANCH is. TEST_BRANCH
-# and INGRESS_GATEWAY_BRANCH still apply to it.
+# BASELINE_BRANCH is the branch whose images replace those that TEST_BRANCH has not built: main,
+# or the tmp-lts/* branch that TEST_BRANCH was cut from or a pull request targets. On main and on a
+# tmp-lts/* branch, set it to that branch itself.
 #
-# An explicit branch must exist in the service's repository, or make stops with an error.
-# See "CORE SERVICE BRANCHES AND IMAGE TAGS" in the main Makefile.
+# The image tag of a single service can be set from outside (make VAR=..., or the environment):
+#
+#   Service             Image tag variable
+#   facade-operator     FACADE_OPERATOR_TAG
+#   ingress-gateway     INGRESS_GATEWAY_TAG
+#   control-plane       CONTROL_PLANE_TAG
+#   paas-mediation      PAAS_MEDIATION_TAG
+#   dbaas-agent         DBAAS_AGENT_TAG
+#   maas-agent          MAAS_AGENT_TAG
+#   site-management     SITE_MANAGEMENT_TAG
+#   core-bootstrap      CORE_BOOTSTRAP_TAG
+#   cr-synchronizer     CR_SYNCHRONIZER_TAG
+#   core-operator       CORE_OPERATOR_TAG     latest of its former package by default
+#   core-legacy-api     CORE_LEGACY_API_TAG   latest of its former package by default
+#   config-server       CONFIG_SERVER_TAG     follows CONFIG_SERVER_BRANCH, see below
+#
+# config-server still lives in its own repository. It is cloned at CONFIG_SERVER_BRANCH when set,
+# else at TEST_BRANCH when that repository has the branch, else at main. An explicit branch must
+# exist, or make stops with an error.
+#
+# Besides config-server, TEST_BRANCH applies to the components below.
 #
 # The components below fall back to the version pinned in dependencies.mk, not to BASELINE_BRANCH.
-# Their ref is taken from TEST_BRANCH when it is set, differs from BASELINE_BRANCH and exists in the
-# component's repository (not for maas), and an explicit value wins over both. See "DEPENDENCY REFS"
-# in the main Makefile.
+# Their ref is taken from TEST_BRANCH when it is not main and exists in the component's
+# repository, and an explicit value wins over both. See "BRANCH AND IMAGE TAG RESOLUTION" in the
+# main Makefile.
 #
 #   Component           Ref variable                    Image tag variable
 #   dbaas-aggregator    DBAAS_REPO_BRANCH               DBAAS_TAG
 #   istio               ISTIO_REPO_BRANCH               -
-#   core-mesh-config    CORE_MESH_CONFIG_REPO_BRANCH    -
 #   maas                MAAS_BRANCH                     TAG, derived in the maas makefile
 #
 # These refs are a branch or a tag, not a commit sha.
 #
-# Where each value comes from (set explicitly, TEST_BRANCH, BASELINE_BRANCH, a pin or derived) is
-# printed as a Markdown table by "make resolved-refs", which install runs first. RESOLVED_REFS_FILE
-# names a file to append the table to, for example $GITHUB_STEP_SUMMARY.
+# Where each value comes from (set explicitly, TEST_BRANCH, BASELINE_BRANCH, a pin,
+# a former package or derived) is printed as a Markdown table by "make resolved-refs", which install
+# runs first. RESOLVED_REFS_FILE names a file to append the table to, for example
+# $GITHUB_STEP_SUMMARY.
 #
 # DBAAS_TAG is either set explicitly or follows DBAAS_REPO_BRANCH. The MaaS image tag follows
 # MAAS_BRANCH the same way, and is derived by the maas makefile. In both cases the tag is latest for
 # main, <branch>-snapshot for another branch, and the tag itself for a tag such as v6.15.1.
-
-# TEST_BRANCH: the branch of the core service repositories to test. It has no default: when it is
-# not set, only BASELINE_BRANCH is used. A tag or a commit sha is not accepted.
-#
-# Fallback when a repository has no TEST_BRANCH branch: main, or a release line such as lts/26.3
-# when TEST_BRANCH itself is being tested against that line.
-BASELINE_BRANCH ?= main
 
 # -----------------------------------------------------------------------------
 # Core services
@@ -175,23 +175,25 @@ CONFIG_SERVER_CONSUL_ENABLED ?= false
 
 CHECK_IMAGES ?= true
 
-# Core services
-FACADE_OPERATOR_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-facade-operator
-INGRESS_GATEWAY_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-ingress-gateway
-CONTROL_PLANE_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-control-plane
-PAAS_MEDIATION_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-paas-mediation
-DBAAS_AGENT_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-dbaas-agent
-MAAS_AGENT_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-maas-agent
+# Core services built in the monorepo
+FACADE_OPERATOR_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-facade-operator
+INGRESS_GATEWAY_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-ingress-gateway
+CONTROL_PLANE_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-control-plane
+PAAS_MEDIATION_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-paas-mediation
+DBAAS_AGENT_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-dbaas-agent
+MAAS_AGENT_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-maas-agent
+SITE_MANAGEMENT_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-qubership-core-site-management
+# Not built in the monorepo yet: their former packages
 CORE_OPERATOR_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-core-operator
-CONFIG_SERVER_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-config-server
 CORE_LEGACY_API_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-mini-core-core-legacy-api
-SITE_MANAGEMENT_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-site-management
+# Built in its own repository
+CONFIG_SERVER_IMAGE_REPOSITORY ?= ghcr.io/netcracker/qubership-core-config-server
 
-# Images built from the core-bootstrap repository. The full image name can be overridden as a
-# whole with CORE_BOOTSTRAP_IMAGE and CR_SYNCHRONIZER_IMAGE.
-CORE_BOOTSTRAP_IMAGE_REPOSITORY ?= ghcr.io/netcracker/core-bootstrap
+# Images built from core-bootstrap-image/ of the monorepo. The full image name can be overridden
+# as a whole with CORE_BOOTSTRAP_IMAGE and CR_SYNCHRONIZER_IMAGE.
+CORE_BOOTSTRAP_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-core-bootstrap
 CORE_BOOTSTRAP_IMAGE ?= $(CORE_BOOTSTRAP_IMAGE_REPOSITORY):$(CORE_BOOTSTRAP_TAG)
-CR_SYNCHRONIZER_IMAGE_REPOSITORY ?= ghcr.io/netcracker/cr-synchronizer
+CR_SYNCHRONIZER_IMAGE_REPOSITORY ?= ghcr.io/netcracker/tmp-cr-synchronizer
 CR_SYNCHRONIZER_IMAGE ?= $(CR_SYNCHRONIZER_IMAGE_REPOSITORY):$(CR_SYNCHRONIZER_TAG)
 
 # DBaaS and MaaS install their own images, from the value files of their makefiles. These are the

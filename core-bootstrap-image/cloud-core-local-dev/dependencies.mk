@@ -1,22 +1,21 @@
 # Dependency versions for cloud-core-local-dev.
 #
 # Each variable pins the ref of a platform-level dependency (as opposed to the core services
-# themselves, see local.mk) that this bootstrap line is designed to work with. An lts/* branch of
-# core-bootstrap should pin these to whatever it shipped with, instead of tracking each
+# themselves, see local.mk) that this installer line is designed to work with. A tmp-lts/* branch of
+# the monorepo should pin these to whatever it shipped with, instead of tracking each
 # dependency's main.
 #
-# A ref is resolved in this order, see "DEPENDENCY REFS" in the Makefile:
+# A ref is resolved in this order, see "BRANCH AND IMAGE TAG RESOLUTION" in the Makefile:
 #   1. a value set from outside (make VAR=..., or the environment);
-#   2. TEST_BRANCH, if it is set, differs from BASELINE_BRANCH and the dependency's repository has
-#      a branch of that name;
+#   2. TEST_BRANCH, the monorepo branch under test, if it is not main and the
+#      dependency's repository has a branch of that name;
 #   3. the pin below.
-# The pin, not BASELINE_BRANCH, is the fallback: these repositories have no lts/* branches.
+# The pin, not BASELINE_BRANCH, is the fallback: these repositories have no tmp-lts/* branches.
 #
 # A pin and an explicit value are a branch or a tag, not a commit sha. TEST_BRANCH is a branch only.
 #
 # To take a dependency from main in a pipeline, pass it on the command line instead of editing this
-# file, for example a nightly run: DBAAS_REPO_BRANCH=main ISTIO_REPO_BRANCH=main
-# CORE_MESH_CONFIG_REPO_BRANCH=main MAAS_BRANCH=main.
+# file, for example a nightly run: DBAAS_REPO_BRANCH=main ISTIO_REPO_BRANCH=main MAAS_BRANCH=main.
 #
 # Renovate keeps the pins up to date. The "# renovate:" line above a pin names the GitHub repository
 # whose release tags it follows; keep that line directly above the variable, see renovate.json.
@@ -46,14 +45,6 @@ MAAS_BRANCH ?= v5.7.5
 # qubership-istio: the Istio distribution and configuration. Its release tags have no v prefix.
 # renovate: datasource=github-tags depName=Netcracker/qubership-istio
 ISTIO_REPO_BRANCH ?= 1.7.0
-
-# -----------------------------------------------------------------------------
-# Core mesh config
-# -----------------------------------------------------------------------------
-
-# qubership-core-mesh-config: the mesh configuration.
-# renovate: datasource=github-tags depName=Netcracker/qubership-core-mesh-config
-CORE_MESH_CONFIG_REPO_BRANCH ?= v1.0.10
 
 # -----------------------------------------------------------------------------
 # Consul

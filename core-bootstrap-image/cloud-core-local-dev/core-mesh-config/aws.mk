@@ -6,9 +6,7 @@ MESH_NAMESPACES ?= core
 RUN_SMOKE_TEST ?= true
 
 #===============================================
-# Core Mesh Config repository settings
-CORE_MESH_CONFIG_REPO_URL ?= https://github.com/Netcracker/qubership-core-mesh-config.git
-CORE_MESH_CONFIG_REPO_BRANCH ?= main
+# Core Mesh Config chart settings
 MESH_HELM_RELEASE_NAME = core-istio-mesh
 COMPONENT_LABEL_VALUE ?= qubership-core-mesh
 
