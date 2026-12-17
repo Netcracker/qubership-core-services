@@ -1,0 +1,59 @@
+name: Wait for the image build of the checkout
+description: >
+  Waits until the run of docker-images.yml for the commit of the checkout has finished, so that a
+  test started right after a push installs the images of that push and not the ones published
+  before it. Fails when that build did not succeed. When no build starts for the commit within a few
+  minutes, for example on a branch with no pull request, it goes on and the bootstrap takes the
+  images it finds.
+
+inputs:
+  timeout-minutes:
+    description: How long to wait for the build to finish
+    required: false
+    default: '60'
+  github-token:
+    description: Token that can read the workflow runs of the repository
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Wait for the image build
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+      run: |
+        sha=$(git rev-parse HEAD)
+        deadline=$((SECONDS + TIMEOUT_MINUTES * 60))
+        # a pull request build starts a few seconds after the push, and the full build of a
+        # tmp-lts/* branch only after docker-images-lts.yml has started it
+        start_deadline=$((SECONDS + 180))
+        while :; do
+          run=$(gh api "repos/$GH_REPO/actions/workflows/docker-images.yml/runs?head_sha=$sha&per_page=1" \
+            --jq '.workflow_runs[0] // empty | "\(.status) \(.conclusion) \(.html_url)"')
+          if [ -z "$run" ]; then
+            if [ "$SECONDS" -ge "$start_deadline" ]; then
+              echo "::notice::No image build for $sha; the bootstrap takes the images it finds under the branch and baseline tags."
+              exit 0
+            fi
+          else
+            read -r status conclusion url <<< "$run"
+            if [ "$status" = completed ]; then
+              if [ "$conclusion" = success ]; then
+                echo "The image build of $sha has finished: $url"
+                exit 0
+              fi
+              echo "::error::The image build of $sha ended with '$conclusion', so the images of this commit are missing: $url"
+              exit 1
+            fi
+            echo "Waiting for the image build of $sha ($status): $url"
+          fi
+          if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "::error::The image build of $sha did not finish within $TIMEOUT_MINUTES minutes${url:+: $url}"
+            exit 1
+          fi
+          sleep 30
+        done
