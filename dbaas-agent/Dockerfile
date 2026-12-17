@@ -39,7 +39,7 @@ RUN --mount=type=bind,target=/build-context \
 FROM scratch AS artifact
 COPY --from=build /reports/ /test-results/
 
-FROM ghcr.io/netcracker/qubership-core-base:alpine-2.5.13@sha256:891386ea91d90a1376e12f30b458fc23eb9793afd35f82817c90e4911cddd633 AS run
+FROM ghcr.io/netcracker/qubership-core-base:alpine-2.6.2@sha256:e8f95ea40d06ac086ab2e378d610ffd1e8df1c79bbd475af299800551de7a766 AS run
 COPY --chown=10001:0 --from=build /out/ /app/
 WORKDIR /app
 CMD ["/app/dbaas-agent"]
