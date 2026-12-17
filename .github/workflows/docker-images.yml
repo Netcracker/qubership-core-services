@@ -1,0 +1,62 @@
+name: Docker images
+
+# A push to main and a manual run build every image, so main and each tmp-lts/** branch keep a full baseline set under
+# the branch tag. A pull request builds only the components whose changeset paths it changes, under the head branch
+# tag; the installer takes the other images from the baseline of the target branch.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main, 'tmp-lts/**']
+  workflow_dispatch:
+
+# Full builds of one branch queue, so the newest commit is always built last and no older set overwrites it.
+# A newer push to a pull request rebuilds everything the pull request changed, so the older run is cancelled.
+concurrency:
+  group: docker-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  branch-tip:
+    # Queued runs of one branch do not always start in the order they were created, and a re-run of an old run builds
+    # its old commit. A full build publishes the baseline set under the branch tag, so it runs only on the branch tip;
+    # the run for the newer tip builds that one. A pull request run builds a merge commit, which is never the tip.
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - name: Compare the commit with the branch tip
+        id: check
+        env:
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          REF: ${{ github.ref }}
+          REF_TYPE: ${{ github.ref_type }}
+          SHA: ${{ github.sha }}
+        run: |
+          tip=$(git ls-remote "$REPO_URL" "$REF" | cut -f1)
+          if [ "$REF_TYPE" != branch ] || [ "$tip" = "$SHA" ]; then
+            echo current=true >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$REF has moved on to $tip, so $SHA is not built: the run for the new tip builds it."
+            echo current=false >> "$GITHUB_OUTPUT"
+          fi
+
+  docker:
+    needs: branch-tip
+    if: >-
+      ${{ !cancelled()
+      && (github.event_name == 'pull_request' || needs.branch-tip.outputs.current == 'true') }}
+    # platform-ci-toolkit has no release with docker-buildx.yml yet, so the call is pinned to a main commit.
+    uses: Netcracker/platform-ci-toolkit/.github/workflows/docker-buildx.yml@d80cffd7bf8615d2b918e86a3788ea2effb4cebf
+    permissions:
+      contents: read
+      packages: write
+    with:
+      config-path: .github/docker-build-config.json
+      publish_docker: true
+      publish-pull-request: true
