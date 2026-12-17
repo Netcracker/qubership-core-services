@@ -3,6 +3,8 @@ name: Docker images
 # A push to main and a manual run build every image, so main and each tmp-lts/** branch keep a full baseline set under
 # the branch tag. A pull request builds only the components whose changeset paths it changes, under the head branch
 # tag; the installer takes the other images from the baseline of the target branch.
+# A push to a tmp-lts/** branch builds only what that push changed, so docker-images-lts.yml runs this workflow
+# manually on the branch instead.
 on:
   push:
     branches: [main]
