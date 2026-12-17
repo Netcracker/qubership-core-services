@@ -1,0 +1,84 @@
+name: Setup Kind cluster and run the Cloud Core bootstrap
+description: >
+  Spins up a Kind cluster, installs required tooling, and runs the make targets of
+  core-bootstrap-image/cloud-core-local-dev from the monorepo checkout: by default the dependencies
+  and Cloud Core with Core or Istio service mesh. The checkout has to be on test-branch.
+  The images of the core services and the branches of the dependencies are resolved by the
+  bootstrap, printed at the top of its log and added to the job summary, so this action only passes
+  on what a suite has to change: everything but the inputs below goes in aux-bootstrap-args.
+
+inputs:
+  test-branch:
+    description: >
+      Monorepo branch under test, TEST_BRANCH of the bootstrap: a core service takes its image under
+      the tag of this branch when there is one. Config-server, DBaaS, MaaS and Istio take a branch of
+      this name when their repository has one.
+    required: true
+  baseline-branch:
+    description: >
+      BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of test-branch
+      takes the image of this branch. On main and on tmp-lts/* it is test-branch itself.
+    required: true
+  mesh-type:
+    description: 'Mesh type for test services — Core or Istio'
+    required: false
+    default: 'Core'
+  install-maas:
+    description: Whether to install MaaS (also sets CORE_CONFIG_MAAS_ENABLED)
+    required: false
+    default: 'false'
+  install-istio:
+    description: Whether to install Istio
+    required: false
+    default: 'true'
+  aux-bootstrap-args:
+    description: >
+      Extra variables passed to the cloud-core local-dev make target, space separated, as
+      KEY=VALUE, and applied last, so they override everything above. This is where anything else
+      goes: the tag of a core service (CORE_LEGACY_API_TAG=my-tag), the branch or tag of a dependency
+      (DBAAS_REPO_BRANCH=main, MAAS_BRANCH=main, ISTIO_REPO_BRANCH=main,
+      CORE_MESH_CONFIG_REPO_BRANCH=main), M2M_AUTH_MODE=hybrid, or a setting only one suite needs
+      (PATRONI_REPLICAS_NUMBER=2 RABBIT_INSTANCES=rabbitmq-1).
+    required: false
+    default: ''
+  make-targets:
+    description: >
+      Targets of the cloud-core local-dev make run. The default installs everything. A suite that has
+      to act between the dependencies and Cloud Core passes install-dependencies here, then runs
+      deploy-core itself.
+    required: false
+    default: install
+
+runs:
+  using: composite
+  steps:
+    - name: Wait for the image build of the checkout
+      uses: ./.github/actions/wait-for-images
+      with:
+        branch: ${{ inputs.test-branch }}
+
+    - name: Setup Kind cluster
+      uses: ./.github/actions/setup-kind
+
+    - name: Run the cloud core bootstrap
+      shell: bash
+      env:
+        INSTALL_MAAS: ${{ inputs.install-maas }}
+        INSTALL_ISTIO: ${{ inputs.install-istio }}
+        MESH_TYPE: ${{ inputs.mesh-type }}
+        TEST_BRANCH: ${{ inputs.test-branch }}
+        BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+        AUX_BOOTSTRAP_ARGS: ${{ inputs.aux-bootstrap-args }}
+        MAKE_TARGETS: ${{ inputs.make-targets }}
+      run: |
+        MAKE_ARGS="INSTALL_MAAS=$INSTALL_MAAS CORE_CONFIG_MAAS_ENABLED=$INSTALL_MAAS"
+        MAKE_ARGS="$MAKE_ARGS INSTALL_ISTIO=$INSTALL_ISTIO SERVICE_MESH_TYPE=$MESH_TYPE"
+        MAKE_ARGS="$MAKE_ARGS TEST_BRANCH=$TEST_BRANCH BASELINE_BRANCH=$BASELINE_BRANCH"
+        MAKE_ARGS="$MAKE_ARGS RESOLVED_REFS_FILE=$GITHUB_STEP_SUMMARY"
+        # appended last, so a caller can override anything set above: make takes the last
+        # assignment of a variable on the command line. Left out when empty, because an empty
+        # assignment would still override the bootstrap default.
+        if [ -n "$AUX_BOOTSTRAP_ARGS" ]; then
+          MAKE_ARGS="$MAKE_ARGS $AUX_BOOTSTRAP_ARGS"
+        fi
+        make $MAKE_ARGS -C core-bootstrap-image/cloud-core-local-dev/ $MAKE_TARGETS

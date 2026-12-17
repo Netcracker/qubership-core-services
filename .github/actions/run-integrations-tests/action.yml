@@ -1,0 +1,39 @@
+name: Run integration tests of a core service
+description: >
+  Runs the integration tests of a core service from the monorepo checkout.
+
+inputs:
+  test-folder:
+    description: Integration tests folder relative to the monorepo root, such as paas-mediation/integration-tests
+    required: true
+  test-service-name:
+    description: Service name to use in the integration test runner
+    required: true
+  mesh-type:
+    description: 'Mesh type for test services — Core or Istio'
+    required: false
+    default: 'Core'
+  exec-mode:
+    description: 'Executor mode for tests — EXEC_IN_POD or PORT_FORWARD'
+    required: false
+    default: 'PORT_FORWARD'
+  github-token:
+    description: GitHub token for Maven/GitHub Packages access
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Run integration tests
+      shell: bash
+      env:
+        GITHUB_ACTOR: ${{ github.actor }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        TEST_FOLDER: ${{ inputs.test-folder }}
+      run: |
+        ./test-apps/run-it/run-integration-tests.sh \
+          --exec-mode "${{ inputs.exec-mode }}" \
+          kind-kind \
+          core \
+          kind-control-plane:10.244.0.1 \
+          "${{ inputs.test-service-name }}:${GITHUB_WORKSPACE}/${TEST_FOLDER}"
