@@ -44,6 +44,26 @@ app.kubernetes.io/processed-by-operator: {{ "istiod" | quote }}
 {{- end -}}
 {{- end -}}
 
+{{- /*
+Returns "true" while the egress gateway Service is still owned by an old facade-operator
+(it carries a FacadeService/Gateway ownerReference from netcracker.com or core.netcracker.com).
+During that one-time migration the Service is rendered as a post-install/post-upgrade hook, so it is
+applied only after the new facade-operator has replaced the old one; otherwise the old operator
+overwrites it with a full Update and drops the deployer metadata. The new operator strips these
+ownerReferences, so every later render produces a regular resource. Without cluster access lookup
+returns empty and the Service stays a regular resource.
+*/ -}}
+{{- define "mesh.egressServiceMigration" -}}
+{{- $svc := lookup "v1" "Service" .Release.Namespace .Values.EGRESS_GATEWAY_SERVICE_NAME -}}
+{{- if $svc -}}
+{{- range ($svc.metadata.ownerReferences | default list) -}}
+{{- if or (hasPrefix "netcracker.com/" .apiVersion) (hasPrefix "core.netcracker.com/" .apiVersion) -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "mesh.labels.gateway" -}}
 {{- include "mesh.labels" . }}
 name: {{ .name | quote }}
