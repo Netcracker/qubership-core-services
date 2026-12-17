@@ -50,8 +50,9 @@ jobs:
 
   docker:
     needs: branch-tip
+    # Renovate pull requests need no images yet. Their branch prefix comes from a shared preset, so check the author.
     if: >-
-      ${{ !cancelled()
+      ${{ !cancelled() && github.event.pull_request.user.login != 'renovate[bot]'
       && (github.event_name == 'pull_request' || needs.branch-tip.outputs.current == 'true') }}
     # platform-ci-toolkit has no release with docker-buildx.yml yet, so the call is pinned to a main commit.
     uses: Netcracker/platform-ci-toolkit/.github/workflows/docker-buildx.yml@d80cffd7bf8615d2b918e86a3788ea2effb4cebf
