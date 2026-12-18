@@ -5,14 +5,15 @@ run-name: >-
   [SERVICE_MESH_TYPE=${{ inputs.mesh-type || 'Core' }}]
   [M2M_AUTH_MODE=${{ inputs.m2m-auth-mode || 'legacy' }}]
   [tests=${{ inputs.run-tests-for || 'all' }}]
-  [${{ github.head_ref || github.ref_name }} over ${{ inputs.baseline-branch || github.base_ref }}]
+  [${{ github.head_ref || github.ref_name }} over ${{ inputs.baseline-branch || github.base_ref || 'resolved baseline' }}]
 
 on:
   workflow_call:
     inputs:
       baseline-branch:
-        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. On main and on tmp-lts/* give the branch itself'
-        required: true
+        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. Leave empty to take the branch itself on main and on tmp-lts/*, and the base of the open pull request of the branch elsewhere'
+        required: false
+        default: ''
         type: string
       aux-bootstrap-args:
         description: 'Extra KEY=VALUE variables for the cloud-core bootstrap, space separated, applied last. Anything not above goes here: the tag of a core service (CORE_LEGACY_API_TAG=my-tag), the branch or tag of a dependency (DBAAS_REPO_BRANCH=main, MAAS_BRANCH=main, ISTIO_REPO_BRANCH=main, CORE_MESH_CONFIG_REPO_BRANCH=main), M2M_AUTH_MODE=hybrid'
@@ -97,8 +98,9 @@ on:
   workflow_dispatch:
     inputs:
       baseline-branch:
-        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. On main and on tmp-lts/* give the branch itself'
-        required: true
+        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. Leave empty to take the branch itself on main and on tmp-lts/*, and the base of the open pull request of the branch elsewhere'
+        required: false
+        default: ''
         type: string
       aux-bootstrap-args:
         description: 'Extra KEY=VALUE variables for the cloud-core bootstrap, space separated, applied last. Anything not above goes here: the tag of a core service (CORE_LEGACY_API_TAG=my-tag), the branch or tag of a dependency (DBAAS_REPO_BRANCH=main, MAAS_BRANCH=main, ISTIO_REPO_BRANCH=main, CORE_MESH_CONFIG_REPO_BRANCH=main), M2M_AUTH_MODE=hybrid'
@@ -185,14 +187,34 @@ on:
         type: string
 
 jobs:
+  # the test jobs take BASELINE_BRANCH from here, so that every job of a run gets the same value
+  baseline:
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.resolve.outputs.baseline-branch }}
+    steps:
+      - name: Checkout the action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          sparse-checkout: .github/actions/resolve-baseline
+
+      - name: Resolve the baseline branch
+        id: resolve
+        uses: ./.github/actions/resolve-baseline
+        with:
+          branch: ${{ github.head_ref || github.ref_name }}
+          baseline-branch: ${{ inputs.baseline-branch || github.base_ref }}
+
   integration-tests:
+    needs: baseline
     runs-on: ubuntu-latest
     # a pull request from a fork has no images of its branch
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     # the bootstrap requires both, and the checkout to be on TEST_BRANCH
     env:
       TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
-      BASELINE_BRANCH: ${{ inputs.baseline-branch || github.base_ref }}
+      BASELINE_BRANCH: ${{ needs.baseline.outputs.branch }}
 
     steps:
       - name: Checkout repository
