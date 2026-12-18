@@ -41,6 +41,7 @@ func (s MaaSService) SendActiveTenants(ctx context.Context, tenants string) erro
 		SetRequestBody(&tenants).
 		SetHeader(controller.HTTP_X_ORIGIN_NAMESPACE, s.Namespace).
 		Execute(ctx)
+	log.InfoC(ctx, "TMP")
 
 	if err != nil {
 		err = fmt.Errorf("error sending maas list of active tenants: %v", err)
