@@ -5,25 +5,47 @@ on:
   workflow_call:
     inputs:
       baseline-branch:
-        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. On main and on tmp-lts/* give the branch itself'
-        required: true
+        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. Leave empty to take the branch itself on main and on tmp-lts/*, and the base of the open pull request of the branch elsewhere'
+        required: false
+        default: ''
         type: string
   workflow_dispatch:
     inputs:
       baseline-branch:
-        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. On main and on tmp-lts/* give the branch itself'
-        required: true
+        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. Leave empty to take the branch itself on main and on tmp-lts/*, and the base of the open pull request of the branch elsewhere'
+        required: false
+        default: ''
         type: string
 
 jobs:
+  # the test jobs take BASELINE_BRANCH from here, so that every job of a run gets the same value
+  baseline:
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.resolve.outputs.baseline-branch }}
+    steps:
+      - name: Checkout the action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          sparse-checkout: .github/actions/resolve-baseline
+
+      - name: Resolve the baseline branch
+        id: resolve
+        uses: ./.github/actions/resolve-baseline
+        with:
+          branch: ${{ github.head_ref || github.ref_name }}
+          baseline-branch: ${{ inputs.baseline-branch }}
+
   # The services are built from the same ref as the scenarios and loaded into the cluster, so a run never depends
   # on an image published earlier.
   build-test-services:
+    needs: baseline
     runs-on: ubuntu-latest
     # the bootstrap requires both, and the checkout to be on TEST_BRANCH
     env:
       TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
-      BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+      BASELINE_BRANCH: ${{ needs.baseline.outputs.branch }}
     strategy:
       matrix:
         service: [spring, quarkus, go]
@@ -67,12 +89,12 @@ jobs:
           retention-days: 1
 
   consul-login-integration-tests:
-    needs: build-test-services
+    needs: [baseline, build-test-services]
     runs-on: ubuntu-latest
     # the bootstrap requires both, and the checkout to be on TEST_BRANCH
     env:
       TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
-      BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+      BASELINE_BRANCH: ${{ needs.baseline.outputs.branch }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -1,0 +1,60 @@
+name: Resolve the baseline branch
+description: >
+  Resolves BASELINE_BRANCH of the cloud-core bootstrap for a monorepo branch under test: the
+  explicit value when one is given; the branch itself on main and on tmp-lts/*; otherwise the base
+  of the open pull request of the branch into main or tmp-lts/*. Fails when the branch has no such
+  pull request, or has them into several branches, since the baseline is then a choice the caller
+  has to make.
+
+inputs:
+  branch:
+    description: Monorepo branch under test
+    required: true
+  baseline-branch:
+    description: Explicit baseline branch; when set, it is used as is
+    required: false
+    default: ''
+  github-token:
+    description: Token that can read the pull requests of the repository
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  baseline-branch:
+    description: The resolved baseline branch
+    value: ${{ steps.resolve.outputs.baseline-branch }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the baseline branch
+      id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GH_REPO: ${{ github.repository }}
+        OWNER: ${{ github.repository_owner }}
+        BRANCH: ${{ inputs.branch }}
+        EXPLICIT: ${{ inputs.baseline-branch }}
+      run: |
+        if [ -n "$EXPLICIT" ]; then
+          baseline=$EXPLICIT
+        else
+          case "$BRANCH" in
+            main|tmp-lts/*) baseline=$BRANCH ;;
+            *)
+              bases=$(gh api "repos/$GH_REPO/pulls?head=$OWNER:$BRANCH&state=open&per_page=100" --jq '
+                [.[].base.ref | select(. == "main" or startswith("tmp-lts/"))] | unique | join(" ")')
+              case $(wc -w <<< "$bases") in
+                1) baseline=$bases ;;
+                0)
+                  echo "::error::$BRANCH has no open pull request into main or tmp-lts/*, so its baseline branch is unknown. Open a pull request, or set baseline-branch."
+                  exit 1 ;;
+                *)
+                  echo "::error::$BRANCH has open pull requests into several branches: $bases. Set baseline-branch to one of them."
+                  exit 1 ;;
+              esac ;;
+          esac
+        fi
+        echo "Baseline branch of $BRANCH: $baseline"
+        echo "baseline-branch=$baseline" >> "$GITHUB_OUTPUT"

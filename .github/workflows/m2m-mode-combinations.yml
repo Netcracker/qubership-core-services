@@ -1,5 +1,5 @@
 name: M2M mode combinations
-run-name: "[${{ github.ref_name }} over ${{ inputs.baseline-branch }}] [dbaas=${{ inputs.dbaas-repo-branch || 'main' }}] [maas=${{ inputs.maas-branch || 'main' }}]"
+run-name: "[${{ github.ref_name }} over ${{ inputs.baseline-branch || 'resolved baseline' }}] [dbaas=${{ inputs.dbaas-repo-branch || 'main' }}] [maas=${{ inputs.maas-branch || 'main' }}]"
 
 # Installs Cloud Core with DBaaS and MaaS in different M2M modes (legacy, hybrid, k8s) and checks
 # that the combinations which should work do, and the ones which should not do not.
@@ -27,8 +27,9 @@ on:
   workflow_dispatch:
     inputs:
       baseline-branch:
-        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. On main and on tmp-lts/* give the branch itself'
-        required: true
+        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. Leave empty to take the branch itself on main and on tmp-lts/*, and the base of the open pull request of the branch elsewhere'
+        required: false
+        default: ''
         type: string
       dbaas-repo-branch:
         description: 'Branch or tag of qubership-dbaas. The pinned release of the bootstrap does not know the M2M modes yet, so this is main'
@@ -49,8 +50,9 @@ on:
   workflow_call:
     inputs:
       baseline-branch:
-        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. On main and on tmp-lts/* give the branch itself'
-        required: true
+        description: 'BASELINE_BRANCH of the bootstrap: a core service with no image under the tag of the branch this workflow runs on takes the image of this branch. Leave empty to take the branch itself on main and on tmp-lts/*, and the base of the open pull request of the branch elsewhere'
+        required: false
+        default: ''
         type: string
       dbaas-repo-branch:
         description: 'Branch or tag of qubership-dbaas'
@@ -69,7 +71,27 @@ on:
         type: string
 
 jobs:
+  # the test jobs take BASELINE_BRANCH from here, so that every job of a run gets the same value
+  baseline:
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.resolve.outputs.baseline-branch }}
+    steps:
+      - name: Checkout the action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+          sparse-checkout: .github/actions/resolve-baseline
+
+      - name: Resolve the baseline branch
+        id: resolve
+        uses: ./.github/actions/resolve-baseline
+        with:
+          branch: ${{ github.head_ref || github.ref_name }}
+          baseline-branch: ${{ inputs.baseline-branch }}
+
   works:
+    needs: baseline
     name: "works: core=${{ matrix.core }} dbaas=${{ matrix.dbaas }} maas=${{ matrix.maas }}${{ matrix.consul-acls && ' consul=acl' || '' }}"
     strategy:
       fail-fast: false
@@ -90,7 +112,7 @@ jobs:
           - { core: k8s, dbaas: k8s, maas: k8s, consul-acls: true, tests: 'control-plane,paas-mediation,site-management' }
     uses: ./.github/workflows/integration-tests.yml
     with:
-      baseline-branch: ${{ inputs.baseline-branch }}
+      baseline-branch: ${{ needs.baseline.outputs.branch }}
       install-maas: true
       install-istio: false
       mesh-type: 'Core'
@@ -106,12 +128,13 @@ jobs:
       run-tests-for: ${{ matrix.tests }}
 
   fails:
+    needs: baseline
     name: "fails: core=${{ matrix.core }} dbaas=${{ matrix.dbaas }} maas=${{ matrix.maas }}"
     runs-on: ubuntu-latest
     # the bootstrap requires both, and the checkout to be on TEST_BRANCH
     env:
       TEST_BRANCH: ${{ github.head_ref || github.ref_name }}
-      BASELINE_BRANCH: ${{ inputs.baseline-branch }}
+      BASELINE_BRANCH: ${{ needs.baseline.outputs.branch }}
     strategy:
       fail-fast: false
       matrix:
